@@ -8,9 +8,11 @@ import com.quantumtech.backend.dto.CustomerResetOtpResponse;
 import com.quantumtech.backend.dto.LoginRequest;
 import com.quantumtech.backend.dto.LoginResponse;
 import com.quantumtech.backend.dto.ResetPasswordRequest;
+import com.quantumtech.backend.dto.UniversalLoginResponse;
 import com.quantumtech.backend.dto.VerifyCustomerResetOtpRequest;
 import com.quantumtech.backend.service.CustomerAccountService;
 import com.quantumtech.backend.service.AuthService;
+import com.quantumtech.backend.service.UniversalAuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,15 +24,18 @@ import java.util.Map;
 public class AuthController {
     private final AuthService authService;
     private final CustomerAccountService customerAccounts;
+    private final UniversalAuthService universalAuthService;
 
-    public AuthController(AuthService authService, CustomerAccountService customerAccounts) {
+    public AuthController(AuthService authService, CustomerAccountService customerAccounts,
+                          UniversalAuthService universalAuthService) {
         this.authService = authService;
         this.customerAccounts = customerAccounts;
+        this.universalAuthService = universalAuthService;
     }
 
     @PostMapping("/customer/register")
     public CustomerAuthResponse registerCustomer(@Valid @RequestBody CustomerRegistrationRequest request) {
-        return customerAccounts.register(request);
+        return universalAuthService.registerCustomer(request);
     }
 
     @PostMapping("/customer/login")
@@ -63,6 +68,11 @@ public class AuthController {
     @PostMapping("/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
+    }
+
+    @PostMapping("/universal-login")
+    public UniversalLoginResponse universalLogin(@Valid @RequestBody LoginRequest request) {
+        return universalAuthService.login(request);
     }
 
     @PostMapping("/forgot-password")

@@ -14,7 +14,7 @@ export interface CustomerSession {
   role: 'Customer';
 }
 
-interface CustomerAuthResponse extends CustomerSession {
+export interface CustomerAuthResponse extends CustomerSession {
   token: string;
 }
 
@@ -31,6 +31,10 @@ function saveSession(response: CustomerAuthResponse): CustomerSession {
 }
 
 export const customerAuthService = {
+  acceptLogin(response: CustomerAuthResponse): CustomerSession {
+    return saveSession(response);
+  },
+
   getSession(): CustomerSession | null {
     if (!getCustomerToken()) return null;
     return getItem<CustomerSession | null>(CUSTOMER_SESSION_KEY, null);
@@ -48,7 +52,7 @@ export const customerAuthService = {
       method: 'POST',
       body: JSON.stringify(data),
     });
-    return saveSession(response);
+    return this.acceptLogin(response);
   },
 
   async login(email: string, password: string): Promise<CustomerSession> {
@@ -56,7 +60,7 @@ export const customerAuthService = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    return saveSession(response);
+    return this.acceptLogin(response);
   },
 
   async forgotPassword(email: string): Promise<{ message: string }> {

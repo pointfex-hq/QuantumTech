@@ -5,8 +5,10 @@ import com.quantumtech.backend.dto.CustomerLoginRequest;
 import com.quantumtech.backend.dto.CustomerRegistrationRequest;
 import com.quantumtech.backend.dto.UpdateCustomerDetailsRequest;
 import com.quantumtech.backend.exception.ApiException;
+import com.quantumtech.backend.model.AdminUser;
 import com.quantumtech.backend.model.CustomerUser;
 import com.quantumtech.backend.model.Order;
+import com.quantumtech.backend.repository.AdminUserRepository;
 import com.quantumtech.backend.repository.CustomerUserRepository;
 import com.quantumtech.backend.repository.OrderRepository;
 import com.quantumtech.backend.security.JwtService;
@@ -38,7 +40,8 @@ class CustomerAccountServiceTest {
         when(customers.findByEmailIgnoreCase("customer@example.com")).thenReturn(Optional.of(customer));
         PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), passwordEncoder, mock(JwtService.class),
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                passwordEncoder, mock(JwtService.class),
                 mock(MailService.class));
 
         ApiException loginError = assertThrows(ApiException.class,
@@ -61,7 +64,8 @@ class CustomerAccountServiceTest {
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(jwtService.generateToken("customer@example.com", "CUSTOMER")).thenReturn("customer-token");
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), passwordEncoder, jwtService, mock(MailService.class));
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                passwordEncoder, jwtService, mock(MailService.class));
 
         CustomerAuthResponse response = service.register(new CustomerRegistrationRequest(
                 " Customer Name ", " CUSTOMER@EXAMPLE.COM ", "01712345678", "secure-password",
@@ -81,6 +85,24 @@ class CustomerAccountServiceTest {
     }
 
     @Test
+    void registrationRejectsAnEmailAlreadyOwnedByAnAdministrator() {
+        CustomerUserRepository customers = mock(CustomerUserRepository.class);
+        AdminUserRepository admins = mock(AdminUserRepository.class);
+        when(admins.findByEmailIgnoreCase("admin@example.com"))
+                .thenReturn(Optional.of(new AdminUser()));
+        CustomerAccountService service = new CustomerAccountService(
+                customers, admins, mock(OrderRepository.class), mock(PasswordEncoder.class),
+                mock(JwtService.class), mock(MailService.class));
+
+        ApiException error = assertThrows(ApiException.class, () -> service.register(
+                new CustomerRegistrationRequest("Admin", "admin@example.com", "01712345678",
+                        "secure-password", "Inside Dhaka", "House 10, Road 2")));
+
+        assertEquals(HttpStatus.CONFLICT, error.getStatus());
+        verify(customers, never()).save(any(CustomerUser.class));
+    }
+
+    @Test
     void updatesSavedDeliveryAddressAndArea() {
         CustomerUserRepository customers = mock(CustomerUserRepository.class);
         CustomerUser customer = new CustomerUser();
@@ -89,7 +111,8 @@ class CustomerAccountServiceTest {
         when(customers.findByEmailIgnoreCase("customer@example.com")).thenReturn(Optional.of(customer));
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), mock(PasswordEncoder.class), mock(JwtService.class),
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                mock(PasswordEncoder.class), mock(JwtService.class),
                 mock(MailService.class));
 
         var profile = service.updateProfile("customer@example.com",
@@ -112,7 +135,8 @@ class CustomerAccountServiceTest {
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(jwtService.generateToken("new@example.com", "CUSTOMER")).thenReturn("updated-customer-token");
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), mock(PasswordEncoder.class), jwtService,
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                mock(PasswordEncoder.class), jwtService,
                 mock(MailService.class));
 
         var response = service.updatePersonalDetails("old@example.com",
@@ -136,11 +160,31 @@ class CustomerAccountServiceTest {
         when(customers.findByEmailIgnoreCase("old@example.com")).thenReturn(Optional.of(customer));
         when(customers.existsByEmailIgnoreCase("taken@example.com")).thenReturn(true);
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), mock(PasswordEncoder.class), mock(JwtService.class),
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                mock(PasswordEncoder.class), mock(JwtService.class),
                 mock(MailService.class));
 
         assertThrows(ApiException.class, () -> service.updatePersonalDetails("old@example.com",
                 new UpdateCustomerDetailsRequest("Customer Name", "taken@example.com", "01712345678")));
+        verify(customers, never()).save(any(CustomerUser.class));
+    }
+
+    @Test
+    void rejectsCustomerEmailUpdateToAnAdministratorAddress() {
+        CustomerUserRepository customers = mock(CustomerUserRepository.class);
+        AdminUserRepository admins = mock(AdminUserRepository.class);
+        CustomerUser customer = new CustomerUser();
+        customer.setEmail("old@example.com");
+        when(customers.findByEmailIgnoreCase("old@example.com")).thenReturn(Optional.of(customer));
+        when(customers.existsByEmailIgnoreCase("admin@example.com")).thenReturn(false);
+        when(admins.findByEmailIgnoreCase("admin@example.com"))
+                .thenReturn(Optional.of(new AdminUser()));
+        CustomerAccountService service = new CustomerAccountService(
+                customers, admins, mock(OrderRepository.class), mock(PasswordEncoder.class),
+                mock(JwtService.class), mock(MailService.class));
+
+        assertThrows(ApiException.class, () -> service.updatePersonalDetails("old@example.com",
+                new UpdateCustomerDetailsRequest("Customer", "admin@example.com", "01712345678")));
         verify(customers, never()).save(any(CustomerUser.class));
     }
 
@@ -158,7 +202,8 @@ class CustomerAccountServiceTest {
         order.setCreatedAt(Instant.now());
         when(orders.findByCustomerIdOrderByCreatedAtDesc("customer-123")).thenReturn(List.of(order));
         CustomerAccountService service = new CustomerAccountService(
-                customers, orders, mock(PasswordEncoder.class), mock(JwtService.class), mock(MailService.class));
+                customers, mock(AdminUserRepository.class), orders,
+                mock(PasswordEncoder.class), mock(JwtService.class), mock(MailService.class));
 
         var history = service.orders("customer@example.com");
 
@@ -181,7 +226,8 @@ class CustomerAccountServiceTest {
         when(passwordEncoder.encode("new-secure-password")).thenReturn("new-password-hash");
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), passwordEncoder, mock(JwtService.class), mock(MailService.class));
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                passwordEncoder, mock(JwtService.class), mock(MailService.class));
 
         service.resetPassword("reset-token", "new-secure-password");
 
@@ -203,7 +249,8 @@ class CustomerAccountServiceTest {
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(passwordEncoder.encode(anyString())).thenAnswer(invocation -> "hashed-" + invocation.getArgument(0));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), passwordEncoder, mock(JwtService.class), mailService);
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                passwordEncoder, mock(JwtService.class), mailService);
 
         service.forgotPassword(" CUSTOMER@EXAMPLE.COM ");
 
@@ -230,7 +277,8 @@ class CustomerAccountServiceTest {
         when(passwordEncoder.matches("1234", "otp-hash")).thenReturn(true);
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), passwordEncoder, mock(JwtService.class), mock(MailService.class));
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                passwordEncoder, mock(JwtService.class), mock(MailService.class));
 
         String resetToken = service.verifyPasswordResetOtp("CUSTOMER@example.com", "1234");
 
@@ -253,7 +301,8 @@ class CustomerAccountServiceTest {
         when(passwordEncoder.matches("9999", "otp-hash")).thenReturn(false);
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), passwordEncoder, mock(JwtService.class), mock(MailService.class));
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                passwordEncoder, mock(JwtService.class), mock(MailService.class));
 
         for (int attempt = 0; attempt < 5; attempt++) {
             assertThrows(ApiException.class,
@@ -276,7 +325,8 @@ class CustomerAccountServiceTest {
         when(customers.findByEmailIgnoreCase("customer@example.com")).thenReturn(Optional.of(customer));
         when(customers.save(any(CustomerUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), mock(PasswordEncoder.class),
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                mock(PasswordEncoder.class),
                 mock(JwtService.class), mock(MailService.class));
 
         assertThrows(ApiException.class,
@@ -297,7 +347,8 @@ class CustomerAccountServiceTest {
         customer.setResetOtpSendCount(3);
         when(customers.findByEmailIgnoreCase("customer@example.com")).thenReturn(Optional.of(customer));
         CustomerAccountService service = new CustomerAccountService(
-                customers, mock(OrderRepository.class), mock(PasswordEncoder.class),
+                customers, mock(AdminUserRepository.class), mock(OrderRepository.class),
+                mock(PasswordEncoder.class),
                 mock(JwtService.class), mailService);
 
         service.forgotPassword("customer@example.com");
