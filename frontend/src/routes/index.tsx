@@ -19,7 +19,6 @@ import { PoliciesPage } from '../pages/PoliciesPage';
 import { CustomerAccountPage } from '../pages/CustomerAccountPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 
-import { AdminLoginPage } from '../pages/admin/AdminLoginPage';
 import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
 import { AdminOrdersPage } from '../pages/admin/AdminOrdersPage';
 import { AdminCustomersPage } from '../pages/admin/AdminCustomersPage';
@@ -61,8 +60,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/policies/:section" element={<PoliciesPage />} />
       </Route>
 
-      {/* Admin Authentication Route */}
-      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route path="/admin/login" element={<Navigate to="/account" replace />} />
 
       {/* Protected Admin Portal Routes */}
       <Route path="/admin" element={<AdminLayout />}>

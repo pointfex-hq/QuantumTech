@@ -41,6 +41,26 @@ export const authService = {
     setItem(REMEMBERED_EMAIL_KEY, email);
   },
 
+  acceptLogin(
+    result: { token: string; email: string; name: string; role: string },
+    rememberMe: boolean = true
+  ): AdminSession {
+    setAdminToken(result.token);
+    const session: AdminSession = {
+      email: result.email,
+      name: result.name,
+      role: result.role === 'Staff' ? 'Staff' : 'Owner',
+      loginTime: Date.now(),
+      rememberMe,
+    };
+    setItem(STORAGE_KEYS.ADMIN_SESSION, session);
+    setItem(FAILED_ATTEMPTS_KEY, 0);
+    removeItem(LOCKED_UNTIL_KEY);
+    if (rememberMe) this.setRememberedEmail(result.email);
+    window.dispatchEvent(new Event('quantum_auth_updated'));
+    return session;
+  },
+
   async login(
     emailOrPassword: string,
     passwordArg?: string,
@@ -80,19 +100,7 @@ export const authService = {
         method: 'POST',
         body: JSON.stringify({ email, password, rememberMe }),
       });
-      setAdminToken(result.token);
-      const session: AdminSession = {
-        email: result.email,
-        name: result.name,
-        role: result.role === 'Staff' ? 'Staff' : 'Owner',
-        loginTime: now,
-        rememberMe,
-      };
-      setItem(STORAGE_KEYS.ADMIN_SESSION, session);
-      setItem(FAILED_ATTEMPTS_KEY, 0);
-      removeItem(LOCKED_UNTIL_KEY);
-      if (rememberMe) this.setRememberedEmail(email);
-      window.dispatchEvent(new Event('quantum_auth_updated'));
+      const session = this.acceptLogin(result, rememberMe);
       await Promise.all([refreshAdminCatalog(), refreshAdminPromotions()]).catch(() => undefined);
       return { success: true, session };
     } catch (error) {
