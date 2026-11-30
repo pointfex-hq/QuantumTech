@@ -14,21 +14,25 @@ interface BreadcrumbProps {
 }
 
 export const Breadcrumb: React.FC<BreadcrumbProps> = ({ items, className = '' }) => {
+  const startsWithHome = items[0]?.href === '/';
+
   return (
     <nav
       aria-label="Breadcrumb"
       className={`flex items-center overflow-x-auto py-2 text-sm text-muted whitespace-nowrap ${className}`}
     >
       <ol className="flex items-center gap-1.5 list-none p-0 m-0">
-        <li>
-          <Link
-            to="/"
-            className="flex items-center gap-1 text-muted hover:text-quantum transition-colors caption-1"
-          >
-            <FontAwesomeIcon icon={Icons.store} className="h-3 w-3" />
-            <span>Home</span>
-          </Link>
-        </li>
+        {!startsWithHome && (
+          <li>
+            <Link
+              to="/"
+              className="flex items-center gap-1 text-muted hover:text-quantum transition-colors caption-1"
+            >
+              <FontAwesomeIcon icon={Icons.store} className="h-3 w-3" />
+              <span>Home</span>
+            </Link>
+          </li>
+        )}
 
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
