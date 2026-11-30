@@ -78,11 +78,11 @@ export const Footer: React.FC = () => {
       </div>
 
       {/* Main Footer Links Container */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14">
+        <div className="grid grid-cols-2 lg:grid-cols-12 gap-x-5 gap-y-7 sm:gap-8 lg:gap-10">
           
           {/* Brand Introduction (Col 1-4) */}
-          <div className="lg:col-span-4 flex flex-col gap-4">
+          <div className="col-span-2 lg:col-span-4 flex flex-col gap-4">
             <Link to="/" className="flex items-center gap-2.5">
               <img src={logoIcon} alt="QuantumTech" className="h-9 w-9 sm:h-10 sm:w-10 object-contain flex-shrink-0" />
               <span className="text-xl font-bold tracking-tight text-white">
@@ -139,7 +139,7 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Quick Links (Col 5-6) */}
-          <div className="lg:col-span-2 flex flex-col gap-3">
+          <div className="min-w-0 lg:col-span-2 flex flex-col gap-3">
             <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
               {t.footer.quickLinks}
             </h4>
@@ -173,7 +173,7 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Product Categories (Col 7-9) */}
-          <div className="lg:col-span-3 flex flex-col gap-3">
+          <div className="min-w-0 lg:col-span-3 flex flex-col gap-3">
             <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
               {t.footer.categories}
             </h4>
@@ -192,14 +192,14 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Customer Support & Contact Info (Col 10-12) */}
-          <div className="lg:col-span-3 flex flex-col gap-3">
+          <div className="col-span-2 min-w-0 lg:col-span-3 flex flex-col gap-3">
             <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
               {t.footer.customerCare}
             </h4>
             <div className="flex flex-col gap-3 text-xs text-slate-400">
               <div className="flex items-start gap-2.5">
                 <FontAwesomeIcon icon={Icons.phone} className="h-3.5 w-3.5 text-quantum mt-0.5 flex-shrink-0" />
-                <div>
+                <div className="min-w-0 break-words">
                   <span className="block font-medium text-slate-300">Hotline &amp; Ordering</span>
                   <a href={`tel:${storeSettings.phone}`} className="hover:text-white transition-colors">
                     {storeSettings.phone}
@@ -209,7 +209,7 @@ export const Footer: React.FC = () => {
 
               <div className="flex items-start gap-2.5">
                 <FontAwesomeIcon icon={Icons.email} className="h-3.5 w-3.5 text-quantum mt-0.5 flex-shrink-0" />
-                <div>
+                <div className="min-w-0 break-words">
                   <span className="block font-medium text-slate-300">Customer Email</span>
                   <a href={`mailto:${storeSettings.email}`} className="hover:text-white transition-colors">
                     {storeSettings.email}
@@ -219,7 +219,7 @@ export const Footer: React.FC = () => {
 
               <div className="flex items-start gap-2.5">
                 <FontAwesomeIcon icon={Icons.clock} className="h-3.5 w-3.5 text-quantum mt-0.5 flex-shrink-0" />
-                <div>
+                <div className="min-w-0 break-words">
                   <span className="block font-medium text-slate-300">Operating Hours</span>
                   <span>{storeSettings.businessHours}</span>
                 </div>
@@ -227,7 +227,7 @@ export const Footer: React.FC = () => {
 
               <div className="flex items-start gap-2.5">
                 <FontAwesomeIcon icon={Icons.location} className="h-3.5 w-3.5 text-quantum mt-0.5 flex-shrink-0" />
-                <div>
+                <div className="min-w-0 break-words">
                   <span className="block font-medium text-slate-300">Store Address</span>
                   <span>{storeSettings.address}</span>
                 </div>
@@ -265,7 +265,7 @@ export const Footer: React.FC = () => {
             </span>
           </div>
           
-          <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-center sm:justify-end sm:gap-x-6 sm:text-right">
             <Link to="/policies/delivery" className="hover:text-slate-300 transition-colors">
               {language === 'bn' ? 'ডেলিভারি পলিসি' : 'Delivery Policy'}
             </Link>
