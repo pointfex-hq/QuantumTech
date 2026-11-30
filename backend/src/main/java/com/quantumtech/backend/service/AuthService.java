@@ -6,6 +6,7 @@ import com.quantumtech.backend.dto.UpdateAdminProfileRequest;
 import com.quantumtech.backend.exception.ApiException;
 import com.quantumtech.backend.model.AdminUser;
 import com.quantumtech.backend.repository.AdminUserRepository;
+import com.quantumtech.backend.repository.CustomerUserRepository;
 import com.quantumtech.backend.security.JwtService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -20,13 +21,15 @@ import java.util.HexFormat;
 @Service
 public class AuthService {
     private final AdminUserRepository users;
+    private final CustomerUserRepository customers;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final MailService mailService;
 
-    public AuthService(AdminUserRepository users, PasswordEncoder passwordEncoder,
+    public AuthService(AdminUserRepository users, CustomerUserRepository customers, PasswordEncoder passwordEncoder,
                        JwtService jwtService, MailService mailService) {
         this.users = users;
+        this.customers = customers;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.mailService = mailService;
@@ -68,6 +71,10 @@ public class AuthService {
                 .ifPresent(existing -> {
                     throw new ApiException(HttpStatus.CONFLICT, "That administrator email is already in use");
                 });
+        if (!user.getEmail().equalsIgnoreCase(updatedEmail)
+                && customers.existsByEmailIgnoreCase(updatedEmail)) {
+            throw new ApiException(HttpStatus.CONFLICT, "That email is already used by a customer account");
+        }
         user.setName(request.name().trim());
         user.setEmail(updatedEmail);
         AdminUser saved = users.save(user);

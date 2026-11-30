@@ -11,6 +11,7 @@ import com.quantumtech.backend.dto.UpdateCustomerDetailsRequest;
 import com.quantumtech.backend.dto.UpdateCustomerProfileRequest;
 import com.quantumtech.backend.exception.ApiException;
 import com.quantumtech.backend.model.CustomerUser;
+import com.quantumtech.backend.repository.AdminUserRepository;
 import com.quantumtech.backend.repository.CustomerUserRepository;
 import com.quantumtech.backend.repository.OrderRepository;
 import com.quantumtech.backend.security.JwtService;
@@ -39,15 +40,18 @@ public class CustomerAccountService {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final CustomerUserRepository customers;
+    private final AdminUserRepository admins;
     private final OrderRepository orders;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final MailService mailService;
 
-    public CustomerAccountService(CustomerUserRepository customers, OrderRepository orders,
+    public CustomerAccountService(CustomerUserRepository customers, AdminUserRepository admins,
+                                  OrderRepository orders,
                                   PasswordEncoder passwordEncoder, JwtService jwtService,
                                   MailService mailService) {
         this.customers = customers;
+        this.admins = admins;
         this.orders = orders;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
@@ -56,7 +60,7 @@ public class CustomerAccountService {
 
     public CustomerAuthResponse register(CustomerRegistrationRequest request) {
         String email = normalizeEmail(request.email());
-        if (customers.existsByEmailIgnoreCase(email)) {
+        if (customers.existsByEmailIgnoreCase(email) || admins.findByEmailIgnoreCase(email).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "An account with this email already exists");
         }
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
@@ -128,6 +132,10 @@ public class CustomerAccountService {
         if (!customer.getEmail().equalsIgnoreCase(updatedEmail)
                 && customers.existsByEmailIgnoreCase(updatedEmail)) {
             throw new ApiException(HttpStatus.CONFLICT, "An account with this email already exists");
+        }
+        if (!customer.getEmail().equalsIgnoreCase(updatedEmail)
+                && admins.findByEmailIgnoreCase(updatedEmail).isPresent()) {
+            throw new ApiException(HttpStatus.CONFLICT, "That email is already used by an administrator account");
         }
 
         customer.setName(request.name().trim());

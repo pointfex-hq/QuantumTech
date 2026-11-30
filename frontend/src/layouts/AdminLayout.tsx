@@ -17,9 +17,9 @@ export const AdminLayout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  // If not authenticated, redirect to the dedicated Admin Login route
+  // Use the shared account sign-in for both customer and administrator sessions.
   if (!isAuthenticated) {
-    return <Navigate to="/admin/login" state={{ from: location }} replace />;
+    return <Navigate to="/account" state={{ from: location }} replace />;
   }
 
   const navItems = [
@@ -39,7 +39,7 @@ export const AdminLayout: React.FC = () => {
 
   const handleSignOut = () => {
     logout();
-    navigate('/admin/login');
+    navigate('/account');
   };
 
   return (

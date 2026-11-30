@@ -1,12 +1,14 @@
 import React, { FormEvent, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { ApiError } from '../services/backend';
 import { CustomerProfile, customerAuthService } from '../services/customerAuthService';
+import { universalAuthService } from '../services/universalAuthService';
 import { DeliveryArea, Order } from '../types';
 import { formatCurrency } from '../utilities/currency';
 import { Icons } from '../utilities/icons';
 import { useLanguage } from '../context/LanguageContext';
+import { useAdminAuth } from '../context/AdminAuthContext';
 import { isValidAddress, isValidBangladeshPhone, isValidEmail, isValidName } from '../utilities/validation';
 
 type AccountMode = 'login' | 'register' | 'forgot' | 'verifyOtp' | 'resetPassword';
@@ -94,6 +96,8 @@ function customerErrorMessage(error: unknown, isBangla: boolean, mode: AccountMo
 
 export const CustomerAccountPage: React.FC = () => {
   const { language } = useLanguage();
+  const { isAuthenticated: isAdminAuthenticated } = useAdminAuth();
+  const navigate = useNavigate();
   const isBangla = language === 'bn';
   const [mode, setMode] = useState<AccountMode>('login');
   const [session, setSession] = useState(() => customerAuthService.getSession());
@@ -170,6 +174,12 @@ export const CustomerAccountPage: React.FC = () => {
     window.addEventListener('quantum_customer_auth_updated', handleAuthUpdate);
     return () => window.removeEventListener('quantum_customer_auth_updated', handleAuthUpdate);
   }, []);
+
+  useEffect(() => {
+    if (isAdminAuthenticated) {
+      navigate('/admin/dashboard', { replace: true });
+    }
+  }, [isAdminAuthenticated, navigate]);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -270,17 +280,24 @@ export const CustomerAccountPage: React.FC = () => {
           : 'Enter a complete address with house, road, area and district.');
         return;
       }
-      const signedIn = mode === 'register'
-        ? await customerAuthService.register({
+      if (mode === 'register') {
+        const signedIn = await customerAuthService.register({
             name: name.trim(),
             email: email.trim(),
             phone: phone.trim().replace(/[\s-]/g, ''),
             password,
             deliveryArea,
             address: address.trim(),
-          })
-        : await customerAuthService.login(email.trim(), password);
-      setSession(signedIn);
+          });
+        setSession(signedIn);
+      } else {
+        const signedIn = await universalAuthService.login(email.trim(), password);
+        if (signedIn.accountType === 'ADMIN') {
+          navigate('/admin/dashboard', { replace: true });
+          return;
+        }
+        setSession(signedIn.session);
+      }
       setPassword('');
       setProfile(null);
       setOrders([]);
@@ -725,9 +742,13 @@ export const CustomerAccountPage: React.FC = () => {
                 ? (isBangla
                   ? 'অ্যাকাউন্ট সুরক্ষিত রাখতে একটি শক্তিশালী নতুন পাসওয়ার্ড দিন।'
                   : 'Choose a strong password to secure your account.')
-                : (isBangla
-              ? 'অ্যাকাউন্ট ছাড়া checkout করা যাবে। লগইন করলে আপনার অর্ডার হিস্ট্রি এখানে থাকবে।'
-              : 'Checkout is available without an account. Sign in to keep your order history here.')}
+                : mode === 'login'
+                  ? (isBangla
+                    ? 'লগইন করে আপনার অ্যাকাউন্ট ও অর্ডারের ইতিহাস দেখুন। অ্যাকাউন্ট ছাড়াও checkout করা যাবে।'
+                    : 'Sign in to view your account and order history. Checkout is available without an account.')
+                  : (isBangla
+                    ? 'অ্যাকাউন্ট ছাড়া checkout করা যাবে। লগইন করলে আপনার অর্ডার হিস্ট্রি এখানে থাকবে।'
+                    : 'Checkout is available without an account. Sign in to keep your order history here.')}
         </p>
 
         {(mode === 'verifyOtp' || mode === 'resetPassword') && (

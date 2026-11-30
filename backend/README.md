@@ -82,6 +82,7 @@ of being reported as successfully saved locally.
 | Method | Endpoint | Access |
 |---|---|---|
 | POST | `/api/auth/login` | Public |
+| POST | `/api/auth/universal-login` | Public; resolves administrator or customer account |
 | PUT | `/api/admin/profile` | Administrator JWT |
 | POST | `/api/auth/forgot-password` | Public |
 | POST | `/api/auth/reset-password` | Public |
@@ -103,6 +104,16 @@ Login response:
 
 ```json
 {"token":"JWT","email":"<ADMIN_EMAIL>","name":"QuantumTech Admin","role":"Owner"}
+```
+
+The storefront's **Login / My Account** form uses `/api/auth/universal-login` with the same request
+body. Its response includes `accountType` (`ADMIN` or `CUSTOMER`) so the client can route the user to
+the correct area. Customer registration remains available at `/api/auth/customer/register`.
+
+Universal login response:
+
+```json
+{"token":"JWT","accountType":"CUSTOMER","id":"customer-id","email":"customer@example.com","name":"Customer Name","phone":"01712345678","deliveryArea":"Inside Dhaka","address":"House 10, Road 2, Dhaka","role":"Customer"}
 ```
 
 ### Products
