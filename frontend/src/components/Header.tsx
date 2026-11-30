@@ -306,7 +306,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={toggleLanguage}
-              className="flex items-center justify-center h-10 sm:h-11 min-h-[40px] px-1.5 sm:px-3 rounded-lg border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-ink transition-colors active:scale-95"
+              className="hidden xs:flex items-center justify-center h-10 sm:h-11 min-h-[40px] px-1.5 sm:px-3 rounded-lg border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-ink transition-colors active:scale-95"
               aria-label={`Switch language: ${language === 'en' ? 'Bangla' : 'English'}`}
             >
               <span className={language === 'en' ? 'text-quantum font-bold' : 'text-muted'}>
@@ -379,7 +379,7 @@ export const Header: React.FC = () => {
 
           {/* Slide-over panel */}
           <div
-            className="relative w-[85vw] max-w-xs bg-surface h-full shadow-2xl flex flex-col z-10 animate-slideRight overflow-hidden"
+            className="relative w-[85vw] max-w-xs bg-surface h-dvh shadow-2xl flex flex-col z-10 animate-slideRight overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
@@ -435,7 +435,7 @@ export const Header: React.FC = () => {
             </div>
 
             {/* Scrollable Nav Links & Categories */}
-            <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 flex flex-col gap-3 sm:gap-4">
               {/* Main Nav Links */}
               <div className="flex flex-col gap-1">
                 <NavLink
