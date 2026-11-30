@@ -699,7 +699,7 @@ export const ProductDetailPage: React.FC = () => {
                 quantity={quantity}
                 max={activeStock}
                 onChange={setQuantity}
-                disabled={isOutOfStock}
+                disabled={isOutOfStock || isSeedProduct}
               />
             </div>
 
@@ -1163,7 +1163,7 @@ export const ProductDetailPage: React.FC = () => {
             quantity={quantity}
             max={activeStock}
             onChange={setQuantity}
-            disabled={isOutOfStock}
+            disabled={isOutOfStock || isSeedProduct}
           />
 
           <button
