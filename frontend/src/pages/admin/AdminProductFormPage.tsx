@@ -7,6 +7,8 @@ import { useToast } from '../../context/ToastContext';
 import { Product, ProductVariant, Category } from '../../types';
 import { Icons } from '../../utilities/icons';
 import { compressImageFile, isValidImageFile } from '../../utilities/imageUtils';
+import { settingsService } from '../../services/settingsService';
+import { AdminSwitch } from '../../components/AdminSwitch';
 
 interface AdminProductFormPageProps {
   isEdit?: boolean;
@@ -29,10 +31,15 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
   // Form Fields
   const [name, setName] = useState('');
   const [nameBn, setNameBn] = useState('');
+  const [sku, setSku] = useState('');
   const [categoryId, setCategoryId] = useState('cat-chargers');
+  const [brand, setBrand] = useState('');
+  const [warranty, setWarranty] = useState('6 Months Replacement Warranty');
+  const [shipsWithin, setShipsWithin] = useState('');
   const [price, setPrice] = useState<number | string>(1200);
   const [oldPrice, setOldPrice] = useState<number | string>('');
   const [stock, setStock] = useState<number | string>(15);
+  const manualStockBeforeVariantsRef = useRef<number | string | null>(null);
   const [tagsInput, setTagsInput] = useState('Fast Charging, USB-C');
   const [status, setStatus] = useState<'Active' | 'Hidden'>('Active');
   const [isFeatured, setIsFeatured] = useState(false);
@@ -56,7 +63,6 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
   const [specList, setSpecList] = useState<Array<{ key: string; value: string }>>([
     { key: 'Output Power', value: '20W Fast Charging' },
     { key: 'Port Type', value: 'USB Type-C Power Delivery' },
-    { key: 'Warranty', value: '6 Months Replacement Warranty' },
   ]);
 
   // Variants
@@ -79,6 +85,8 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
   // Errors state
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const lowStockThreshold = settingsService.getSettings().lowStockThreshold;
 
   // Load product data if editing
   useEffect(() => {
@@ -87,6 +95,7 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
       if (existing) {
         setName(existing.name);
         setNameBn(existing.nameBn);
+        setSku(existing.sku || '');
         setCategoryId(existing.categoryId);
         setPrice(existing.price);
         setOldPrice(existing.oldPrice || '');
@@ -108,11 +117,19 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
           'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=800&q=80'
         ]);
 
-        // Convert specifications object to array
-        const specs = Object.entries(existing.specifications || {}).map(([key, value]) => ({
-          key,
-          value,
-        }));
+        const specificationEntries = Object.entries(existing.specifications || {});
+        const brandEntry = specificationEntries.find(([key]) => /brand|manufacturer/i.test(key));
+        const warrantyEntry = specificationEntries.find(([key]) => /^warranty$/i.test(key));
+        const shippingEntry = specificationEntries.find(([key]) => /^(ships?\s+within|shipping time|delivery time|dispatch time)$/i.test(key));
+        setBrand(brandEntry?.[1] || '');
+        setWarranty(warrantyEntry?.[1] || '');
+        setShipsWithin(shippingEntry?.[1] || '');
+        const specs = specificationEntries
+          .filter(([key]) => key !== brandEntry?.[0] && key !== warrantyEntry?.[0] && key !== shippingEntry?.[0])
+          .map(([key, value]) => ({
+            key,
+            value,
+          }));
         setSpecList(specs.length > 0 ? specs : [{ key: 'Power Output', value: '20W' }]);
       } else {
         showToast('Product not found or has been deleted.', 'error');
@@ -136,6 +153,29 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
     }
     setImages([...images, cleanUrl]);
     setNewImageUrl('');
+  };
+
+  const handlePreview = () => {
+    const savedProduct = id ? productService.getProductById(id) : undefined;
+    if (!savedProduct || savedProduct.status !== 'Active') {
+      showToast('Save and publish this product before previewing it in the storefront.', 'info');
+      return;
+    }
+    window.open(`/product/${savedProduct.slug}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDeleteProduct = async () => {
+    if (!id || !window.confirm('Delete this product? It will be removed from the catalog.')) return;
+    setIsDeleting(true);
+    try {
+      await productService.softDeleteProduct(id);
+      showToast('Product deleted from the catalog.', 'success');
+      navigate('/admin/products');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Failed to delete product.', 'error');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   // Handle file uploads for product gallery (with canvas compression)
@@ -248,6 +288,7 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
 
   // Variants Row Helpers
   const handleAddVariant = () => {
+    if (variants.length === 0) manualStockBeforeVariantsRef.current = stock;
     const newVariant: ProductVariant = {
       id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       productId: id || 'temp',
@@ -282,6 +323,9 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
     setVariants(updated);
     if (updated.length > 0) {
       setStock(updated.reduce((sum, v) => sum + Math.max(0, Math.floor(Number(v.stock) || 0)), 0));
+    } else if (manualStockBeforeVariantsRef.current !== null) {
+      setStock(manualStockBeforeVariantsRef.current);
+      manualStockBeforeVariantsRef.current = null;
     }
   };
 
@@ -341,6 +385,9 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
         specRecord[s.key.trim()] = s.value.trim();
       }
     });
+    if (brand.trim()) specRecord.Brand = brand.trim();
+    if (warranty.trim()) specRecord.Warranty = warranty.trim();
+    if (shipsWithin.trim()) specRecord['Ships within'] = shipsWithin.trim();
 
     // Parse tags
     const parsedTags = tagsInput
@@ -352,6 +399,7 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
       ...(isEdit && id ? { id } : {}),
       name: name.trim(),
       nameBn: nameBn.trim(),
+      sku: sku.trim() || undefined,
       categoryId,
       price: numPrice,
       oldPrice: oldPrice ? Number(oldPrice) : undefined,
@@ -395,7 +443,6 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Top Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
         <div>
           <div className="flex items-center gap-2 mb-1">
@@ -409,18 +456,26 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
           </h1>
           <p className="caption-2 text-muted mt-0.5">
             {isEdit
-              ? 'Update specifications, pricing, stock, variants, and imagery.'
-              : 'Add a new verified tech accessory to the QuantumTech catalog.'}
+              ? 'Manage product details, pricing, inventory, and storefront visibility.'
+              : 'Create a product listing for the QuantumTech catalog.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
           <Link
             to="/admin/products"
             className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-md"
           >
-            Cancel
+            Discard
           </Link>
+          <button
+            type="button"
+            onClick={handlePreview}
+            className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-md"
+          >
+            <FontAwesomeIcon icon={Icons.external} className="h-3.5 w-3.5" />
+            <span>Preview</span>
+          </button>
           <button
             type="button"
             onClick={handleSubmit}
@@ -435,25 +490,29 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
             ) : (
               <>
                 <FontAwesomeIcon icon={Icons.check} className="h-4 w-4" />
-                <span>{isEdit ? 'Save Changes' : 'Publish Product'}</span>
+                <span>{isEdit ? 'Save Changes' : 'Save Product'}</span>
               </>
             )}
           </button>
         </div>
       </div>
 
-      {/* Main Form Form Grid */}
-      <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <form
+        id="product-editor-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)] gap-6 items-start"
+      >
         {/* Left Column: Core Fields (8 cols) */}
-        <div className="lg:col-span-8 flex flex-col gap-6">
-          {/* Card 1: Basic Information */}
+        <div className="min-w-0 flex flex-col gap-6">
           <div className="bg-surface rounded-2xl border border-border p-6 shadow-xs">
-            <h2 className="title-2 font-bold text-ink mb-4 flex items-center gap-2">
+              <h2 className="title-2 font-bold text-ink mb-1 flex items-center gap-2">
               <FontAwesomeIcon icon={Icons.tag} className="h-4 w-4 text-quantum" />
-              <span>Basic Information</span>
+                <span>General</span>
             </h2>
+              <p className="caption-4 text-muted mb-4">Product name, SKU, and catalog details.</p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* English Name */}
               <div>
                 <label className="caption-3 font-semibold text-ink block mb-1">
@@ -496,48 +555,31 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
                 {errors.nameBn && <p className="caption-5 text-error mt-1">{errors.nameBn}</p>}
               </div>
 
-              {/* Category */}
+              {/* SKU */}
               <div>
-                <label className="caption-3 font-semibold text-ink block mb-1">
-                  Category <span className="text-error">*</span>
-                </label>
-                <select
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum focus:ring-2 focus:ring-quantum-soft bg-surface"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nameEn} ({c.nameBn})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Tags */}
-              <div>
-                <label className="caption-3 font-semibold text-ink block mb-1">
-                  Tags (comma-separated)
+                <label htmlFor="product-sku" className="caption-3 font-semibold text-ink block mb-1">
+                  SKU <span className="font-normal text-muted">(optional)</span>
                 </label>
                 <input
+                  id="product-sku"
                   type="text"
-                  value={tagsInput}
-                  onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="Fast Charging, GaN, USB-C"
+                  value={sku}
+                  onChange={(e) => setSku(e.target.value)}
+                  placeholder="e.g. QT-CHG-001"
                   className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum focus:ring-2 focus:ring-quantum-soft"
                 />
               </div>
             </div>
           </div>
 
-          {/* Card 2: Pricing & Stock */}
+          {/* Card: Pricing & Inventory */}
           <div className="bg-surface rounded-2xl border border-border p-6 shadow-xs">
             <h2 className="title-2 font-bold text-ink mb-4 flex items-center gap-2">
               <FontAwesomeIcon icon={Icons.money} className="h-4 w-4 text-quantum" />
               <span>Pricing &amp; Inventory</span>
             </h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
               {/* Price */}
               <div>
                 <label className="caption-3 font-semibold text-ink block mb-1">
@@ -647,20 +689,20 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
                         <FontAwesomeIcon icon={Icons.error} className="h-3 w-3 flex-shrink-0" />
                         <span>All variants are at 0 stock. Product is Out of Stock.</span>
                       </span>
-                    ) : variantTotalStock <= 5 ? (
+                    ) : variantTotalStock <= lowStockThreshold ? (
                       <span className="caption-5 text-amber-700 font-semibold flex items-center gap-1.5">
                         <FontAwesomeIcon icon={Icons.warning} className="h-3 w-3 flex-shrink-0" />
-                        <span>Low Stock Warning ({variantTotalStock} units remaining across variants).</span>
+                        <span>Low stock: {variantTotalStock} remaining (alert at {lowStockThreshold} or fewer).</span>
                       </span>
                     ) : null}
                   </div>
                 ) : (
                   <div className="mt-1.5">
                     {errors.stock && <p className="caption-5 text-error">{errors.stock}</p>}
-                    {Number(stock) <= 5 && Number(stock) > 0 && (
+                    {Number(stock) <= lowStockThreshold && Number(stock) > 0 && (
                       <span className="caption-5 text-amber-600 block mt-1 font-semibold flex items-center gap-1.5">
                         <FontAwesomeIcon icon={Icons.warning} className="h-3 w-3 flex-shrink-0" />
-                        <span>Warning: Stock &le; 5 flags this item as Low Stock.</span>
+                        <span>Low stock alert at {lowStockThreshold} units or fewer.</span>
                       </span>
                     )}
                     {Number(stock) === 0 && (
@@ -966,55 +1008,12 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
               </div>
             )}
           </div>
-        </div>
 
-        {/* Right Column: Gallery & Publishing (4 cols) */}
-        <div className="lg:col-span-4 flex flex-col gap-6">
-          {/* Card: Status & Visibility */}
-          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
-            <h3 className="title-3 font-bold text-ink">Publishing Settings</h3>
-
-            <div>
-              <label className="caption-4 font-semibold text-slate-700 block mb-1">Catalog Status</label>
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as any)}
-                className="w-full rounded-xl border border-border p-2.5 text-xs text-ink bg-surface focus:outline-none focus:border-quantum font-semibold"
-              >
-                <option value="Active">Active (Visible in Storefront)</option>
-                <option value="Hidden">Hidden (Draft / Unpublished)</option>
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-2 pt-2 border-t border-border">
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isFeatured}
-                  onChange={(e) => setIsFeatured(e.target.checked)}
-                  className="rounded text-quantum focus:ring-quantum h-4 w-4"
-                />
-                <span className="font-medium">Feature on Homepage</span>
-              </label>
-
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isNew}
-                  onChange={(e) => setIsNew(e.target.checked)}
-                  className="rounded text-quantum focus:ring-quantum h-4 w-4"
-                />
-                <span className="font-medium">Mark as New Arrival</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Card: Images (Up to 6) */}
-          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
-            <div className="flex items-center justify-between">
+          <div className="bg-surface rounded-2xl border border-border p-6 shadow-xs flex flex-col gap-4">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="title-3 font-bold text-ink">Product Gallery</h3>
-                <p className="caption-4 text-muted">Upload product images (max 6 photos)</p>
+                <h2 className="title-2 font-bold text-ink">Media</h2>
+                <p className="caption-4 text-muted">Upload up to 6 product images.</p>
               </div>
               <span className={`caption-4 px-2.5 py-1 rounded-full font-bold ${
                 images.length >= 6 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'
@@ -1030,23 +1029,22 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
               </div>
             )}
 
-            {/* Direct Upload Dropzone */}
             {images.length < 6 && (
               <div
-                onDragOver={(e) => {
-                  e.preventDefault();
+                onDragOver={(event) => {
+                  event.preventDefault();
                   setIsDragging(true);
                 }}
                 onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
+                onDrop={(event) => {
+                  event.preventDefault();
                   setIsDragging(false);
-                  if (e.dataTransfer.files) handleGalleryFiles(e.dataTransfer.files);
+                  if (event.dataTransfer.files) handleGalleryFiles(event.dataTransfer.files);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-5 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2.5 ${
+                className={`min-h-36 border-2 border-dashed rounded-2xl p-5 text-center cursor-pointer transition-all flex flex-col items-center justify-center gap-2.5 ${
                   isDragging
-                    ? 'border-quantum bg-quantum-soft/40 scale-[0.99]'
+                    ? 'border-quantum bg-quantum-soft/40'
                     : 'border-border hover:border-quantum/70 hover:bg-surface-alt/60'
                 }`}
               >
@@ -1056,110 +1054,91 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
                   multiple
                   accept="image/*"
                   data-testid="product-image-file-input"
-                  onChange={(e) => {
-                    if (e.target.files) handleGalleryFiles(e.target.files);
+                  onChange={(event) => {
+                    if (event.target.files) handleGalleryFiles(event.target.files);
                   }}
                   className="hidden"
                 />
-
                 {isUploadingGallery ? (
                   <div className="flex flex-col items-center gap-2 py-3">
                     <FontAwesomeIcon icon={Icons.spinner} className="h-6 w-6 text-quantum animate-spin" />
-                    <span className="caption-3 font-bold text-quantum">Compressing and uploading images...</span>
-                    <span className="caption-5 text-muted">Optimizing size for high performance</span>
+                    <span className="caption-3 font-bold text-quantum">Processing images...</span>
                   </div>
                 ) : (
                   <>
-                    <div className="h-11 w-11 rounded-2xl bg-quantum-soft text-quantum flex items-center justify-center shadow-xs">
+                    <div className="h-11 w-11 rounded-2xl bg-quantum-soft text-quantum flex items-center justify-center">
                       <FontAwesomeIcon icon={Icons.upload} className="h-5 w-5" />
                     </div>
-                    <div>
-                      <span className="caption-2 font-bold text-ink block">
-                        Upload Product Images
-                      </span>
-                      <span className="caption-4 text-muted mt-0.5 block">
-                        Click to browse or drag & drop (JPG, PNG, WEBP)
-                      </span>
-                      <span className="caption-5 text-quantum font-medium mt-1 inline-block">
-                        {6 - images.length} image slot{6 - images.length > 1 ? 's' : ''} available
-                      </span>
-                    </div>
+                    <span className="caption-3 font-bold text-ink">Click to upload or drag images here</span>
+                    <span className="caption-5 text-muted">JPG, PNG, or WEBP · {6 - images.length} slots available</span>
                     <button
                       type="button"
-                      className="btn-base bg-quantum text-white hover:bg-quantum-hover button-xsm font-semibold shadow-xs"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={(event) => {
+                        event.stopPropagation();
                         fileInputRef.current?.click();
                       }}
+                      className="btn-base bg-quantum text-white hover:bg-quantum-hover button-xsm font-semibold"
                     >
                       <FontAwesomeIcon icon={Icons.camera} className="h-3 w-3" />
-                      <span>Choose Photos</span>
+                      <span>Choose images</span>
                     </button>
                   </>
                 )}
               </div>
             )}
 
-            {/* Image Preview Grid */}
             {images.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <span className="caption-4 font-bold text-slate-700">Uploaded Photos:</span>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {images.map((img, idx) => (
-                    <div
-                      key={idx}
-                      className="relative group rounded-xl overflow-hidden border border-border aspect-square bg-slate-50 shadow-xs"
-                    >
-                      <img
-                        src={img}
-                        alt={`Product image ${idx + 1}`}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-
-                      {idx === 0 && (
-                        <span className="absolute top-1.5 left-1.5 caption-5 px-2 py-0.5 rounded-full bg-quantum text-white font-bold text-[10px] shadow-sm">
-                          Cover
-                        </span>
-                      )}
-
-                      <div className="absolute inset-0 bg-ink/75 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                        {idx !== 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleMakeCoverImage(idx)}
-                            className="h-7 w-7 rounded-lg bg-white text-ink text-xs hover:bg-quantum hover:text-white flex items-center justify-center transition-colors shadow-sm"
-                            title="Set as cover image"
-                          >
-                            <FontAwesomeIcon icon={Icons.star} className="h-3 w-3" />
-                          </button>
-                        )}
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                {images.map((image, index) => (
+                  <div
+                    key={`${index}-${image.slice(0, 24)}`}
+                    className="relative group rounded-xl overflow-hidden border border-border aspect-square bg-surface-alt"
+                  >
+                    <img src={image} alt={`Product image ${index + 1}`} className="h-full w-full object-cover" />
+                    {index === 0 && (
+                      <span className="absolute top-1.5 left-1.5 caption-5 px-2 py-0.5 rounded-full bg-quantum text-white font-bold">
+                        Cover
+                      </span>
+                    )}
+                    <div className="absolute inset-0 bg-ink/70 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                      {index !== 0 && (
                         <button
                           type="button"
-                          onClick={() => handleRemoveImage(idx)}
-                          className="h-7 w-7 rounded-lg bg-error text-white text-xs hover:bg-error-dark flex items-center justify-center transition-colors shadow-sm"
-                          title="Delete image"
+                          onClick={() => handleMakeCoverImage(index)}
+                          aria-label={`Set image ${index + 1} as cover`}
+                          className="h-8 w-8 rounded-lg bg-white text-ink hover:bg-quantum hover:text-white flex items-center justify-center"
                         >
-                          <FontAwesomeIcon icon={Icons.trash} className="h-3 w-3" />
+                          <FontAwesomeIcon icon={Icons.star} className="h-3 w-3" />
                         </button>
-                      </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(index)}
+                        aria-label={`Remove image ${index + 1}`}
+                        className="h-8 w-8 rounded-lg bg-error text-white hover:bg-error-dark flex items-center justify-center"
+                      >
+                        <FontAwesomeIcon icon={Icons.trash} className="h-3 w-3" />
+                      </button>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* Alternative: Add Image URL Input & Presets */}
             {images.length < 6 && (
-              <div className="pt-2 border-t border-border flex flex-col gap-3">
+              <div className="pt-3 border-t border-border flex flex-col gap-3">
                 <div>
-                  <label className="caption-5 font-semibold text-slate-600 block mb-1">Or Add via Image URL:</label>
+                  <label htmlFor="product-image-url" className="caption-5 font-semibold text-slate-600 block mb-1">
+                    Add image by URL
+                  </label>
                   <div className="flex items-center gap-2">
                     <input
+                      id="product-image-url"
                       type="url"
                       value={newImageUrl}
-                      onChange={(e) => setNewImageUrl(e.target.value)}
+                      onChange={(event) => setNewImageUrl(event.target.value)}
                       placeholder="https://..."
-                      className="flex-1 rounded-xl border border-border p-2 text-xs text-ink focus:outline-none focus:border-quantum bg-surface"
+                      className="min-w-0 flex-1 rounded-xl border border-border p-2 text-xs text-ink focus:outline-none focus:border-quantum bg-surface"
                     />
                     <button
                       type="button"
@@ -1170,36 +1149,207 @@ export const AdminProductFormPage: React.FC<AdminProductFormPageProps> = ({ isEd
                     </button>
                   </div>
                 </div>
-
-                <div>
-                  <span className="caption-5 text-muted block mb-1 font-semibold">Quick Presets:</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => addCuratedPreset('https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=800&q=80')}
-                      className="caption-5 px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-quantum hover:text-white transition-colors"
-                    >
-                      + Charger
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addCuratedPreset('https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80')}
-                      className="caption-5 px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-quantum hover:text-white transition-colors"
-                    >
-                      + Earbuds
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => addCuratedPreset('https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=800&q=80')}
-                      className="caption-5 px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-quantum hover:text-white transition-colors"
-                    >
-                      + Smartwatch
-                    </button>
-                  </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className="caption-5 text-muted w-full font-semibold">Quick presets:</span>
+                  <button
+                    type="button"
+                    onClick={() => addCuratedPreset('https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=800&q=80')}
+                    className="caption-5 px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-quantum hover:text-white"
+                  >
+                    + Charger
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addCuratedPreset('https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80')}
+                    className="caption-5 px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-quantum hover:text-white"
+                  >
+                    + Earbuds
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => addCuratedPreset('https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=800&q=80')}
+                    className="caption-5 px-2 py-1 rounded bg-slate-100 text-slate-700 hover:bg-quantum hover:text-white"
+                  >
+                    + Smartwatch
+                  </button>
                 </div>
               </div>
             )}
           </div>
+        </div>
+
+        <div className="min-w-0 flex flex-col gap-6">
+          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
+            <h2 className="title-3 font-bold text-ink">Status</h2>
+
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="caption-3 font-semibold text-ink">Visible in store</p>
+                <p className="caption-5 text-muted">Control whether customers can find this product.</p>
+              </div>
+              <AdminSwitch
+                label="Visible in store"
+                checked={status === 'Active'}
+                onChange={() => setStatus((current) => current === 'Active' ? 'Hidden' : 'Active')}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="product-status" className="caption-4 font-semibold text-slate-700 block mb-1">
+                Catalog status
+              </label>
+              <select
+                id="product-status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value === 'Hidden' ? 'Hidden' : 'Active')}
+                className="w-full rounded-xl border border-border p-2.5 text-xs text-ink bg-surface focus:outline-none focus:border-quantum font-semibold"
+              >
+                <option value="Active">Active</option>
+                <option value="Hidden">Draft</option>
+              </select>
+            </div>
+
+            <p className="caption-5 text-muted border-t border-border pt-3">
+              Stock alert threshold: {lowStockThreshold} units.
+            </p>
+          </div>
+
+          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
+            <h2 className="title-3 font-bold text-ink">Organization</h2>
+
+            <div>
+              <label htmlFor="product-category" className="caption-4 font-semibold text-slate-700 block mb-1">
+                Category <span className="text-error">*</span>
+              </label>
+              <select
+                id="product-category"
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum focus:ring-2 focus:ring-quantum-soft bg-surface"
+              >
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.nameEn} ({category.nameBn})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="product-brand" className="caption-4 font-semibold text-slate-700 block mb-1">
+                Brand
+              </label>
+              <input
+                id="product-brand"
+                type="text"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="e.g. Anker"
+                className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="product-tags" className="caption-4 font-semibold text-slate-700 block mb-1">
+                Tags
+              </label>
+              <input
+                id="product-tags"
+                type="text"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                placeholder="Fast Charging, GaN, USB-C"
+                className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum"
+              />
+              <p className="caption-5 text-muted mt-1">Separate tags with commas.</p>
+            </div>
+          </div>
+
+          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-3">
+            <h2 className="title-3 font-bold text-ink">Badges</h2>
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isFeatured}
+                onChange={(e) => setIsFeatured(e.target.checked)}
+                className="rounded text-quantum focus:ring-quantum h-4 w-4"
+              />
+              <span className="font-medium">Featured on homepage</span>
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isNew}
+                onChange={(e) => setIsNew(e.target.checked)}
+                className="rounded text-quantum focus:ring-quantum h-4 w-4"
+              />
+              <span className="font-medium">New arrival</span>
+            </label>
+          </div>
+
+          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
+            <h2 className="title-3 font-bold text-ink">Delivery &amp; warranty</h2>
+            <div>
+              <label htmlFor="product-warranty" className="caption-4 font-semibold text-slate-700 block mb-1">
+                Warranty
+              </label>
+              <input
+                id="product-warranty"
+                type="text"
+                value={warranty}
+                onChange={(e) => setWarranty(e.target.value)}
+                placeholder="e.g. 6 months"
+                className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum"
+              />
+            </div>
+            <div>
+              <label htmlFor="product-shipping" className="caption-4 font-semibold text-slate-700 block mb-1">
+                Ships within
+              </label>
+              <input
+                id="product-shipping"
+                type="text"
+                value={shipsWithin}
+                onChange={(e) => setShipsWithin(e.target.value)}
+                placeholder="e.g. 1–3 business days"
+                className="w-full rounded-xl border border-border p-2.5 text-sm text-ink focus:outline-none focus:border-quantum"
+              />
+            </div>
+            <p className="caption-5 text-muted">
+              These details appear with the product specifications. Delivery charges and payment methods are managed in Store Settings.
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-error/30 bg-error-soft/10 p-5 shadow-xs">
+            <h2 className="title-3 font-bold text-error">Danger zone</h2>
+            <p className="caption-4 text-muted mt-1">
+              {isEdit ? 'Archive this listing or remove it from the catalog.' : 'Save the product before it can be deleted.'}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={status === 'Hidden'}
+                onClick={() => {
+                  setStatus('Hidden');
+                  showToast('Product set to draft. Save changes to apply.', 'info');
+                }}
+                className="btn-base border border-border bg-surface text-ink hover:bg-surface-muted button-xsm disabled:opacity-50"
+              >
+                Archive as draft
+              </button>
+              {isEdit && (
+                <button
+                  type="button"
+                  disabled={isDeleting || isSubmitting}
+                  onClick={() => void handleDeleteProduct()}
+                  className="btn-base bg-error text-white hover:bg-error-dark button-xsm disabled:opacity-50"
+                >
+                  {isDeleting ? 'Deleting…' : 'Delete product'}
+                </button>
+              )}
+            </div>
+          </div>
+
         </div>
       </form>
     </div>

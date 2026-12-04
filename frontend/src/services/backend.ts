@@ -1,4 +1,4 @@
-import { Category, Order, OrderItem, Product, Review, StoreSettings } from '../types';
+import { AdminActiveSession, AdminProfile, Brand, Category, Order, OrderItem, Product, Review, StoreSettings } from '../types';
 import { Campaign, CampaignAnalyticsEvent, Coupon, ProductDiscount, PromotionalPopup } from '../types/promotions';
 import { getItem, removeItem, setItem, STORAGE_KEYS } from '../utilities/storage';
 
@@ -23,13 +23,59 @@ export function setAdminToken(token: string | null): void {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
-export async function updateAdminProfile(data: { name: string; email: string }): Promise<{ token: string; name: string; email: string; role: string }> {
-  const updated = await api<{ token: string; name: string; email: string; role: string }>('/api/admin/profile', {
+export async function getAdminProfile(): Promise<AdminProfile> {
+  return api<AdminProfile>('/api/admin/profile');
+}
+
+export async function updateAdminProfile(data: { name: string; profileImageUrl: string }): Promise<AdminProfile> {
+  return api<AdminProfile>('/api/admin/profile', {
     method: 'PUT',
     body: JSON.stringify(data),
   });
-  setAdminToken(updated.token);
-  return updated;
+}
+
+export async function requestAdminEmailChange(data: { newEmail: string; currentPassword: string }): Promise<{ message: string }> {
+  return api<{ message: string }>('/api/admin/profile/email-change', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateAdminPassword(data: { currentPassword: string; newPassword: string }): Promise<void> {
+  await api<void>('/api/admin/profile/password', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateAdminSecurity(data: {
+  currentPassword: string;
+  twoFactorEnabled: boolean;
+  newDeviceAlertsEnabled: boolean;
+}): Promise<AdminProfile> {
+  return api<AdminProfile>('/api/admin/profile/security', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function getAdminSessions(): Promise<AdminActiveSession[]> {
+  return api<AdminActiveSession[]>('/api/admin/profile/sessions');
+}
+
+export async function revokeAdminSession(sessionId: string): Promise<void> {
+  await api<void>(`/api/admin/profile/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' });
+}
+
+export async function revokeOtherAdminSessions(): Promise<void> {
+  await api<void>('/api/admin/profile/sessions', { method: 'DELETE' });
+}
+
+export async function verifyAdminEmailChange(token: string): Promise<{ message: string }> {
+  return api<{ message: string }>('/api/auth/verify-email-change', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
 }
 
 export function getCustomerToken(): string | null {
@@ -170,12 +216,13 @@ export async function connectBackend(): Promise<boolean> {
 }
 
 export async function refreshPublicCatalog(): Promise<void> {
-  const [settings, products, categories, reviews, hasAdminProducts] = await Promise.all([
+  const [settings, products, categories, reviews, hasAdminProducts, brands] = await Promise.all([
     api<StoreSettings>('/api/settings'),
     api<RawProduct[]>('/api/products'),
     api<Category[]>('/api/categories'),
     api<Review[]>('/api/reviews'),
     api<boolean>('/api/products/has-admin-products'),
+    api<Brand[]>('/api/brands'),
   ]);
 
   const currentSettings = getItem<StoreSettings | null>(STORAGE_KEYS.SETTINGS, null);
@@ -188,20 +235,23 @@ export async function refreshPublicCatalog(): Promise<void> {
   setItem(STORAGE_KEYS.SEED_CATALOG_ACTIVE, !hasAdminProducts);
   saveList(STORAGE_KEYS.PRODUCTS, products.map(fromApiProduct), 'quantum_products_updated');
   saveList(STORAGE_KEYS.CATEGORIES, categories, 'quantum_categories_updated');
+  saveList(STORAGE_KEYS.BRANDS, brands, 'quantum_brands_updated');
   if (getAdminToken()) return;
   saveList(STORAGE_KEYS.REVIEWS, reviews, 'quantum_reviews_updated');
 }
 
 export async function refreshAdminCatalog(): Promise<void> {
-  const [products, categories, reviews, orders] = await Promise.all([
+  const [products, categories, reviews, orders, brands] = await Promise.all([
     api<RawProduct[]>('/api/admin/products'),
     api<Category[]>('/api/admin/categories'),
     api<Review[]>('/api/admin/reviews'),
     api<Order[]>('/api/admin/orders'),
+    api<Brand[]>('/api/admin/brands'),
   ]);
   setItem(STORAGE_KEYS.SEED_CATALOG_ACTIVE, products.length === 0);
   saveList(STORAGE_KEYS.PRODUCTS, products.map(fromApiProduct), 'quantum_products_updated');
   saveList(STORAGE_KEYS.CATEGORIES, categories, 'quantum_categories_updated');
+  saveList(STORAGE_KEYS.BRANDS, brands, 'quantum_brands_updated');
   saveList(STORAGE_KEYS.REVIEWS, reviews, 'quantum_reviews_updated');
   saveList(STORAGE_KEYS.ORDERS, orders, 'quantum_orders_updated');
 }
@@ -326,6 +376,10 @@ export function syncCategory(category: Category, remove = false, create = false)
   return syncEntity('/api/admin/categories', category, remove ? 'DELETE' : create ? 'POST' : 'PUT', create);
 }
 
+export function syncBrand(brand: Brand, remove = false, create = false): Promise<Brand | undefined> {
+  return syncEntity('/api/admin/brands', brand, remove ? 'DELETE' : create ? 'POST' : 'PUT', create);
+}
+
 export async function syncCategoryOrder(categories: Category[]): Promise<void> {
   await requireAdminBackend();
   await api<void>('/api/admin/categories/reorder', {
@@ -403,6 +457,14 @@ export async function syncReviewModerate(id: string, status: 'Approved' | 'Rejec
     body: JSON.stringify({ status }),
   });
   await refreshPublicCatalog();
+}
+
+export async function syncReviewReply(id: string, reply: string): Promise<Review> {
+  await requireAdminBackend();
+  return api<Review>(`/api/admin/reviews/${id}/reply`, {
+    method: 'PATCH',
+    body: JSON.stringify({ reply }),
+  });
 }
 
 export async function syncReviewDelete(id: string): Promise<void> {

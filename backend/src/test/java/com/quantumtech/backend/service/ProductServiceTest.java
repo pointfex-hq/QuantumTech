@@ -63,6 +63,25 @@ class ProductServiceTest {
     }
 
     @Test
+    void searchesProductsBySku() {
+        ProductRepository repository = mock(ProductRepository.class);
+        Product product = new Product();
+        product.setName("Fast Charger");
+        product.setNameBn("চার্জার");
+        product.setSku("QT-CHG-001");
+        product.setCategoryName("Chargers");
+        product.setCategoryNameBn("চার্জার");
+        product.setDescription("");
+        product.setDescriptionBn("");
+        product.setTags(List.of());
+        when(repository.findAll()).thenReturn(List.of(product));
+
+        ProductService service = new ProductService(repository);
+
+        assertEquals(List.of(product), service.search("qt-chg-001"));
+    }
+
+    @Test
     void hidesLegacySeedProductsAndDetectsRealAdminProducts() {
         ProductRepository repository = mock(ProductRepository.class);
         Product seed = new Product();

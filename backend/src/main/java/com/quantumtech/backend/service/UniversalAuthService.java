@@ -6,7 +6,9 @@ import com.quantumtech.backend.dto.CustomerRegistrationRequest;
 import com.quantumtech.backend.dto.LoginRequest;
 import com.quantumtech.backend.dto.LoginResponse;
 import com.quantumtech.backend.dto.UniversalLoginResponse;
+import com.quantumtech.backend.exception.ApiException;
 import com.quantumtech.backend.repository.AdminUserRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -23,9 +25,19 @@ public class UniversalAuthService {
     }
 
     public UniversalLoginResponse login(LoginRequest request) {
+        return login(request, "", "");
+    }
+
+    public UniversalLoginResponse login(LoginRequest request, String userAgent, String remoteAddress) {
         String email = request.email().trim();
-        if (admins.findByEmailIgnoreCase(email).isPresent()) {
-            LoginResponse admin = adminAuth.login(new LoginRequest(email, request.password(), request.rememberMe()));
+        var adminUser = admins.findByEmailIgnoreCase(email);
+        if (adminUser.isPresent()) {
+            if (adminUser.get().isTwoFactorEnabled()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST,
+                        "Use administrator sign-in to complete two-step verification");
+            }
+            LoginResponse admin = adminAuth.login(
+                    new LoginRequest(email, request.password(), request.rememberMe()), userAgent, remoteAddress);
             return new UniversalLoginResponse(admin.token(), "ADMIN", null, admin.email(), admin.name(),
                     null, null, null, admin.role());
         }

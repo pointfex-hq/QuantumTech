@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Coupon } from '../../types';
 import { promotionService } from '../../services/promotionService';
@@ -7,6 +8,7 @@ import { Icons } from '../../utilities/icons';
 
 export const AdminCouponsPage: React.FC = () => {
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -69,6 +71,20 @@ export const AdminCouponsPage: React.FC = () => {
     setEndDate(c.endDate.slice(0, 16));
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      openAddModal();
+      setSearchParams(new URLSearchParams(), { replace: true });
+      return;
+    }
+    const editId = searchParams.get('edit');
+    const coupon = editId ? coupons.find((item) => item.id === editId) : undefined;
+    if (coupon) {
+      openEditModal(coupon);
+      setSearchParams(new URLSearchParams(), { replace: true });
+    }
+  }, [coupons, searchParams, setSearchParams]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

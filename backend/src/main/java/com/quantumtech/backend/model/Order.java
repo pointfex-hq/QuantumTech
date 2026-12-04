@@ -19,6 +19,9 @@ public class Order {
     private String area;
     private String address;
     private String note;
+    private String internalNote;
+    private String courier;
+    private String trackingNumber;
     private int subtotal;
     private Integer promotionalDiscount;
     private String couponCode;

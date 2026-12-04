@@ -29,9 +29,9 @@ export const Footer: React.FC = () => {
   const whatsappUrl = `https://wa.me/${storeSettings.whatsappNumber.replace(/[^0-9]/g, '')}`;
 
   return (
-    <footer className="bg-ink dark:bg-[#121212] text-slate-300 border-t border-slate-800 dark:border-border mt-0">
+    <footer className="mt-0 border-t border-slate-800 bg-[#050B18] text-slate-300 dark:border-border dark:bg-[#050B18]">
       {/* Trust & Guarantee Highlights Bar */}
-      <div className="border-b border-slate-800 dark:border-border py-6 sm:py-8 bg-slate-900/50 dark:bg-[#181818]">
+      <div className="border-b border-slate-800 bg-[#071B3E] py-6 dark:border-border dark:bg-[#071B3E] sm:py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
             <div className="flex items-center gap-3.5">
@@ -79,14 +79,14 @@ export const Footer: React.FC = () => {
 
       {/* Main Footer Links Container */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14">
-        <div className="grid grid-cols-2 lg:grid-cols-12 gap-x-5 gap-y-7 sm:gap-8 lg:gap-10">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-7 sm:gap-8 lg:grid-cols-12 lg:gap-10">
           
-          {/* Brand Introduction (Col 1-4) */}
-          <div className="col-span-2 lg:col-span-4 flex flex-col gap-4">
+          {/* Brand Introduction */}
+          <div className="col-span-2 flex flex-col gap-4 lg:col-span-3">
             <Link to="/" className="flex items-center gap-2.5">
-              <img src={logoIcon} alt="QuantumTech" className="h-9 w-9 sm:h-10 sm:w-10 object-contain flex-shrink-0" />
+              <img src={storeSettings.storeLogoUrl || logoIcon} alt={`${storeSettings.storeName} logo`} className="h-9 w-9 sm:h-10 sm:w-10 object-contain flex-shrink-0" />
               <span className="text-xl font-bold tracking-tight text-white">
-                Quantum<span className="text-quantum">Tech</span>
+                {storeSettings.storeName}
               </span>
             </Link>
 
@@ -138,46 +138,46 @@ export const Footer: React.FC = () => {
             </div>
           </div>
 
-          {/* Quick Links (Col 5-6) */}
-          <div className="min-w-0 lg:col-span-2 flex flex-col gap-3">
+          {/* Support Links */}
+          <div className="min-w-0 flex flex-col gap-3 lg:col-span-2">
             <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
-              {t.footer.quickLinks}
+              {language === 'bn' ? 'সহায়তা' : 'Support'}
             </h4>
             <ul className="flex flex-col gap-2 list-none p-0 m-0 text-sm">
-              <li>
-                <Link to="/" className="text-slate-400 hover:text-white transition-colors">
-                  {t.nav.home}
-                </Link>
-              </li>
-              <li>
-                <Link to="/shop" className="text-slate-400 hover:text-white transition-colors">
-                  {t.nav.shop}
-                </Link>
-              </li>
               <li>
                 <Link to="/track-order" className="text-slate-400 hover:text-white transition-colors">
                   {t.nav.trackOrder}
                 </Link>
               </li>
               <li>
-                <Link to="/about" className="text-slate-400 hover:text-white transition-colors">
-                  {t.nav.about}
+                <Link to="/policies/delivery" className="text-slate-400 hover:text-white transition-colors">
+                  {language === 'bn' ? 'ডেলিভারি তথ্য' : 'Delivery Information'}
+                </Link>
+              </li>
+              <li>
+                <Link to="/policies/returns" className="text-slate-400 hover:text-white transition-colors">
+                  {language === 'bn' ? 'রিটার্ন ও রিফান্ড' : 'Returns & Refunds'}
                 </Link>
               </li>
               <li>
                 <Link to="/contact" className="text-slate-400 hover:text-white transition-colors">
-                  {t.nav.contact}
+                  {language === 'bn' ? 'যোগাযোগ সহায়তা' : 'Contact Support'}
                 </Link>
               </li>
             </ul>
           </div>
 
-          {/* Product Categories (Col 7-9) */}
-          <div className="min-w-0 lg:col-span-3 flex flex-col gap-3">
+          {/* Shop Categories */}
+          <div className="min-w-0 flex flex-col gap-3 lg:col-span-2">
             <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
-              {t.footer.categories}
+              {language === 'bn' ? 'শপ' : 'Shop'}
             </h4>
             <ul className="flex flex-col gap-2 list-none p-0 m-0 text-sm">
+              <li>
+                <Link to="/shop" className="text-slate-400 transition-colors hover:text-white">
+                  {language === 'bn' ? 'সব পণ্য' : 'All Products'}
+                </Link>
+              </li>
               {categories.map((category) => (
                 <li key={category.id}>
                   <Link
@@ -191,10 +191,39 @@ export const Footer: React.FC = () => {
             </ul>
           </div>
 
-          {/* Customer Support & Contact Info (Col 10-12) */}
-          <div className="col-span-2 min-w-0 lg:col-span-3 flex flex-col gap-3">
+          {/* Company Links */}
+          <div className="min-w-0 flex flex-col gap-3 lg:col-span-2">
             <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
-              {t.footer.customerCare}
+              {language === 'bn' ? 'কোম্পানি' : 'Company'}
+            </h4>
+            <ul className="flex flex-col gap-2 list-none p-0 m-0 text-sm">
+              <li>
+                <Link to="/about" className="text-slate-400 transition-colors hover:text-white">
+                  {t.nav.about}
+                </Link>
+              </li>
+              <li>
+                <Link to="/contact" className="text-slate-400 transition-colors hover:text-white">
+                  {t.nav.contact}
+                </Link>
+              </li>
+              <li>
+                <Link to="/policies" className="text-slate-400 transition-colors hover:text-white">
+                  {language === 'bn' ? 'স্টোর নীতিমালা' : 'Store Policies'}
+                </Link>
+              </li>
+              <li>
+                <Link to="/admin" className="text-slate-400 transition-colors hover:text-white">
+                  {language === 'bn' ? 'অ্যাডমিন পোর্টাল' : 'Admin Portal'}
+                </Link>
+              </li>
+            </ul>
+          </div>
+
+          {/* Customer Support & Contact Info */}
+          <div className="col-span-2 min-w-0 flex flex-col gap-3 lg:col-span-3">
+            <h4 className="title-4 text-white font-semibold uppercase tracking-wider text-xs">
+              {language === 'bn' ? 'যোগাযোগ' : 'Visit & Contact'}
             </h4>
             <div className="flex flex-col gap-3 text-xs text-slate-400">
               <div className="flex items-start gap-2.5">
@@ -236,45 +265,52 @@ export const Footer: React.FC = () => {
           </div>
         </div>
 
-        {/* Policies & Copyright Bottom Row */}
-        <div className="mt-10 sm:mt-14 pt-6 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3">
-            <p>© {new Date().getFullYear()} {storeSettings.storeName}. {t.footer.copyright}</p>
-            <span className="flex items-center gap-2">
-              <span>{language === 'bn' ? 'নির্মাতা' : 'Made by'}</span>
+        {/* Payment methods and policies */}
+        <div className="mt-10 border-t border-slate-800 pt-6 text-xs text-slate-500 sm:mt-14">
+          <div className="flex flex-col items-center justify-between gap-4 lg:flex-row">
+            <p className="text-center">
+              © {new Date().getFullYear()} {storeSettings.storeName}. {t.footer.copyright}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <span className="mr-1">{language === 'bn' ? 'পেমেন্ট:' : 'We accept:'}</span>
+              {[
+                language === 'bn' ? 'ক্যাশ অন ডেলিভারি' : 'Cash on Delivery',
+                'bKash',
+                'Nagad',
+              ].map((method) => (
+                <span key={method} className="rounded border border-slate-700 px-2.5 py-1 font-semibold text-slate-300">
+                  {method}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-col items-center justify-between gap-4 border-t border-slate-800 pt-4 sm:flex-row">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3">
+              <span>{language === 'bn' ? 'নির্মাতা:' : 'Made by:'}</span>
               <a
                 href="https://www.pointfex.com/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors"
-                aria-label="Pointfex website"
+                className="inline-flex items-center gap-1.5 font-semibold text-slate-200 transition-colors hover:text-white"
+                aria-label="Visit Pointfex website"
               >
-                <img src={pointfexLogo} alt="" className="h-5 w-5 rounded-full object-cover" />
+                <img src={pointfexLogo} alt="" className="h-6 w-6 rounded-full object-cover" />
                 <span>Pointfex</span>
               </a>
-              <a
-                href="https://www.facebook.com/pointfexsolution"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
-                aria-label="Pointfex on Facebook"
-              >
-                <FontAwesomeIcon icon={Icons.facebook} className="h-3.5 w-3.5" />
-                <span>Facebook</span>
-              </a>
-            </span>
-          </div>
-          
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-center sm:justify-end sm:gap-x-6 sm:text-right">
-            <Link to="/policies/delivery" className="hover:text-slate-300 transition-colors">
-              {language === 'bn' ? 'ডেলিভারি পলিসি' : 'Delivery Policy'}
-            </Link>
-            <Link to="/policies/returns" className="hover:text-slate-300 transition-colors">
-              {language === 'bn' ? 'রিটার্ন ও রিফান্ড পলিসি' : 'Return & Refund Policy'}
-            </Link>
-            <Link to="/policies/privacy" className="hover:text-slate-300 transition-colors">
-              {language === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
-            </Link>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-center sm:justify-end sm:gap-x-6 sm:text-right">
+              <Link to="/policies/delivery" className="transition-colors hover:text-slate-300">
+                {language === 'bn' ? 'ডেলিভারি পলিসি' : 'Delivery Policy'}
+              </Link>
+              <Link to="/policies/returns" className="transition-colors hover:text-slate-300">
+                {language === 'bn' ? 'রিটার্ন ও রিফান্ড পলিসি' : 'Return & Refund Policy'}
+              </Link>
+              <Link to="/policies/privacy" className="transition-colors hover:text-slate-300">
+                {language === 'bn' ? 'প্রাইভেসি পলিসি' : 'Privacy Policy'}
+              </Link>
+            </div>
           </div>
         </div>
       </div>

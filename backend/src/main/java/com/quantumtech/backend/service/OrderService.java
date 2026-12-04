@@ -6,6 +6,8 @@ import com.quantumtech.backend.dto.CartQuote;
 import com.quantumtech.backend.dto.CampaignAnalyticsRequest;
 import com.quantumtech.backend.dto.CouponValidationRequest;
 import com.quantumtech.backend.dto.CreateOrderRequest;
+import com.quantumtech.backend.dto.OrderDeliveryRequest;
+import com.quantumtech.backend.dto.OrderInternalNoteRequest;
 import com.quantumtech.backend.dto.OrderStatusRequest;
 import com.quantumtech.backend.dto.Phone;
 import com.quantumtech.backend.exception.ApiException;
@@ -64,6 +66,11 @@ public class OrderService {
         this.notificationService = notificationService;
         this.mongo = mongo;
         this.promotions = promotions;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null || value.isBlank()) return null;
+        return value.trim();
     }
 
     // ------------------------------------------------------------------ admin queries
@@ -347,6 +354,21 @@ public class OrderService {
     public Order track(String orderNumber, String phone, String clientKey) {
         lookupLimiter.check(clientKey);
         return findForCustomer(orderNumber, phone);
+    }
+
+    public Order updateDelivery(String id, OrderDeliveryRequest request) {
+        Order order = getById(id);
+        order.setCourier(trimToNull(request.courier()));
+        order.setTrackingNumber(trimToNull(request.trackingNumber()));
+        order.setUpdatedAt(Instant.now());
+        return saveIfUnchanged(order, order.getStatus(), order.getPaymentStatus());
+    }
+
+    public Order updateInternalNote(String id, OrderInternalNoteRequest request) {
+        Order order = getById(id);
+        order.setInternalNote(trimToNull(request.internalNote()));
+        order.setUpdatedAt(Instant.now());
+        return saveIfUnchanged(order, order.getStatus(), order.getPaymentStatus());
     }
 
     Order findForCustomer(String orderNumber, String phone) {

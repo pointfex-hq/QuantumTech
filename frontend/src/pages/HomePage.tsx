@@ -1,68 +1,189 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useLanguage } from '../context/LanguageContext';
 import { ProductGrid } from '../components/ProductGrid';
 import { CategoryCard } from '../components/CategoryCard';
 import { TaglineReveal } from '../components/TaglineReveal';
+import { CampaignCountdownTimer } from '../components/CampaignCountdownTimer';
 import { Icons } from '../utilities/icons';
 import { productService } from '../services/productService';
+import { brandService } from '../services/brandService';
 import { reviewService } from '../services/reviewService';
 import { categoryService } from '../services/categoryService';
 import { settingsService } from '../services/settingsService';
 import { promotionService } from '../services/promotionService';
-import { CampaignFeaturedSection } from '../components/CampaignFeaturedSection';
-import { Product, Review, StoreSettings, Campaign } from '../types';
+import { orderService } from '../services/orderService';
+import { Campaign, Order, Product, Review, StoreSettings } from '../types';
 import heroBannerImg from '../assets/brand/hero-banner.png';
+
+interface SectionHeadingProps {
+  label?: string;
+  title: string;
+  description?: string;
+  actionHref?: string;
+  actionLabel?: string;
+}
+
+const SectionHeading: React.FC<SectionHeadingProps> = ({
+  label,
+  title,
+  description,
+  actionHref,
+  actionLabel,
+}) => (
+  <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+    <div>
+      {label && (
+        <span className="mb-1 inline-block text-[11px] font-bold uppercase tracking-[0.16em] text-quantum">
+          {label}
+        </span>
+      )}
+      <h2 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">{title}</h2>
+      {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+    </div>
+    {actionHref && actionLabel && (
+      <Link
+        to={actionHref}
+        className="inline-flex min-h-10 items-center gap-2 self-start text-sm font-semibold text-quantum transition-colors hover:text-quantum-hover sm:self-auto"
+      >
+        {actionLabel}
+        <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3" />
+      </Link>
+    )}
+  </div>
+);
+
+const campaignLink = (campaign: Campaign) =>
+  campaign.landingPageSlug
+    ? `/campaign/${campaign.landingPageSlug}`
+    : campaign.customCtaLink || '/shop';
 
 export const HomePage: React.FC = () => {
   const { language, t } = useLanguage();
-
-  // Centralized real-time products, categories, reviews & campaigns from service layer
   const [products, setProducts] = useState<Product[]>(() => productService.getProducts());
-  const [categories, setCategories] = useState(() => categoryService.getCategories().filter(c => c.status === 'Visible'));
-  const [approvedReviews, setApprovedReviews] = useState<Review[]>(() => reviewService.getApprovedReviews());
+  const [storeBrands, setStoreBrands] = useState(() => brandService.getBrands());
+  const [categories, setCategories] = useState(() =>
+    categoryService.getCategories().filter((category) => category.status === 'Visible')
+  );
+  const [approvedReviews, setApprovedReviews] = useState<Review[]>(() =>
+    reviewService.getApprovedReviews()
+  );
   const [settings, setSettings] = useState<StoreSettings>(() => settingsService.getSettings());
-  const [activeCampaigns, setActiveCampaigns] = useState<Campaign[]>(() => promotionService.getActiveCampaigns());
+  const [activeCampaigns, setActiveCampaigns] = useState<Campaign[]>(() =>
+    promotionService.getActiveCampaigns()
+  );
+  const [orders, setOrders] = useState<Order[]>(() => orderService.getOrders());
 
   useEffect(() => {
     const handleSync = () => {
       setProducts(productService.getProducts());
-      setCategories(categoryService.getCategories().filter(c => c.status === 'Visible'));
+      setStoreBrands(brandService.getBrands());
+      setCategories(categoryService.getCategories().filter((category) => category.status === 'Visible'));
       setApprovedReviews(reviewService.getApprovedReviews());
       setSettings(settingsService.getSettings());
       setActiveCampaigns(promotionService.getActiveCampaigns());
+      setOrders(orderService.getOrders());
     };
-    window.addEventListener('quantum_products_updated', handleSync);
-    window.addEventListener('quantum_categories_updated', handleSync);
-    window.addEventListener('quantum_reviews_updated', handleSync);
-    window.addEventListener('quantum_settings_updated', handleSync);
-    window.addEventListener('quantum_campaigns_updated', handleSync);
-    window.addEventListener('quantum_discounts_updated', handleSync);
-    return () => {
-      window.removeEventListener('quantum_products_updated', handleSync);
-      window.removeEventListener('quantum_categories_updated', handleSync);
-      window.removeEventListener('quantum_reviews_updated', handleSync);
-      window.removeEventListener('quantum_settings_updated', handleSync);
-      window.removeEventListener('quantum_campaigns_updated', handleSync);
-      window.removeEventListener('quantum_discounts_updated', handleSync);
-    };
+
+    const events = [
+      'quantum_products_updated',
+      'quantum_brands_updated',
+      'quantum_categories_updated',
+      'quantum_reviews_updated',
+      'quantum_settings_updated',
+      'quantum_campaigns_updated',
+      'quantum_discounts_updated',
+      'quantum_orders_updated',
+    ];
+    events.forEach((event) => window.addEventListener(event, handleSync));
+    return () => events.forEach((event) => window.removeEventListener(event, handleSync));
   }, []);
 
-  const newArrivals = products.filter(p => p.isNew).slice(0, 4);
-  const featured = products.filter(p => p.isFeatured);
-  const featuredProducts = featured.length > 0 ? featured.slice(0, 8) : products.slice(0, 8);
+  const featuredCampaign = activeCampaigns.find((campaign) => campaign.bannerPosition === 'featured');
+  const heroCampaign = activeCampaigns.find((campaign) => campaign.bannerPosition === 'hero');
+  const leadCampaign = heroCampaign || featuredCampaign;
+  const middleCampaign = activeCampaigns.find((campaign) => campaign.bannerPosition === 'middle');
+  const newArrivals = useMemo(() => products.filter((product) => product.isNew).slice(0, 4), [products]);
+  const featuredProducts = useMemo(() => {
+    const featured = products.filter((product) => product.isFeatured);
+    return (featured.length ? featured : products).slice(0, 4);
+  }, [products]);
+  const liveRating = approvedReviews.length
+    ? Number(
+        (approvedReviews.reduce((sum, review) => sum + review.rating, 0) / approvedReviews.length).toFixed(1)
+      )
+    : undefined;
+  const ratingScore = liveRating === undefined
+    ? settings.heroRatingScore || '4.8 / 5 Rating'
+    : `${liveRating.toFixed(1)} / 5 Rating`;
+  const ratingContext = liveRating === undefined
+    ? language === 'bn'
+      ? settings.heroRatingTextBn || settings.heroRatingText || 'সারাদেশে ২,৫০০+ সন্তুষ্ট ক্রেতা'
+      : settings.heroRatingText || 'from 2,500+ buyers across Bangladesh'
+    : language === 'bn'
+      ? `${approvedReviews.length}টি অনুমোদিত রিভিউ`
+      : `from ${approvedReviews.length} approved reviews`;
 
-  // Dynamic Campaigns
-  const featuredCampaign = activeCampaigns.find((c) => c.bannerPosition === 'featured');
-  const middleCampaign = activeCampaigns.find((c) => c.bannerPosition === 'middle');
+  const salesByProduct = useMemo(() => {
+    const totals = new Map<string, number>();
+    orders
+      .filter((order) => order.status === 'Delivered')
+      .forEach((order) =>
+        order.items.forEach((item) =>
+          totals.set(item.productId, (totals.get(item.productId) || 0) + item.quantity)
+        )
+      );
+    return totals;
+  }, [orders]);
+  const hasSalesHistory = [...salesByProduct.values()].some((quantity) => quantity > 0);
+  const bestSellers = useMemo(() => {
+    if (!hasSalesHistory) return featuredProducts;
+    return [...products]
+      .sort(
+        (a, b) =>
+          (salesByProduct.get(b.id) || 0) - (salesByProduct.get(a.id) || 0) ||
+          b.reviewsCount - a.reviewsCount ||
+          b.rating - a.rating
+      )
+      .slice(0, 4);
+  }, [featuredProducts, hasSalesHistory, products, salesByProduct]);
+
+  const pricedProducts = useMemo(
+    () =>
+      products.map((product) => ({
+        product,
+        price: promotionService.calculateProductPrice(product),
+      })),
+    [activeCampaigns, products]
+  );
+  const discountedProducts = useMemo(
+    () =>
+      pricedProducts
+        .filter(({ product, price }) => product.stock > 0 && price.discountAmount > 0)
+        .sort((a, b) => b.price.discountPercent - a.price.discountPercent)
+        .slice(0, 4)
+        .map(({ product }) => product),
+    [pricedProducts]
+  );
+  const dealEndDate =
+    (middleCampaign?.showCountdown ? middleCampaign.endDate : undefined) ||
+    pricedProducts.find(({ product, price }) => product.stock > 0 && price.countdownEnd)?.price.countdownEnd;
+
+  const brands = useMemo(
+    () => storeBrands
+      .filter((brand) => brand.visible && brand.productCount > 0)
+      .map((brand) => ({ name: brand.name, productCount: brand.productCount }))
+      .slice(0, 6),
+    [storeBrands, products]
+  );
 
   const faqs = [
     {
       q: language === 'bn' ? 'ডেলিভারি পেতে কতদিন সময় লাগবে?' : 'How long does delivery take across Bangladesh?',
-      a: language === 'bn' 
-        ? 'ঢাকার ভিতরে সাধারণত ১ থেকে ২ কার্যদিবস (৳৭০) এবং ঢাকার বাইরে ২ থেকে ৪ কার্যদিবসের (৳১৩০) মধ্যে আপনার ঠিকানায় ডেলিভারি পৌঁছে দেওয়া হয়।'
-        : 'Orders inside Dhaka are typically delivered within 1-2 business days (৳70). Outside Dhaka delivery takes 2-4 business days (৳130) via registered couriers.',
+      a: language === 'bn'
+        ? `ঢাকার ভিতরে সাধারণত ১ থেকে ২ কার্যদিবস (৳${settings.deliveryChargeInsideDhaka}) এবং ঢাকার বাইরে ২ থেকে ৪ কার্যদিবসের (৳${settings.deliveryChargeOutsideDhaka}) মধ্যে ডেলিভারি পৌঁছে দেওয়া হয়।`
+        : `Orders inside Dhaka are typically delivered within 1-2 business days (৳${settings.deliveryChargeInsideDhaka}). Outside Dhaka delivery takes 2-4 business days (৳${settings.deliveryChargeOutsideDhaka}) via registered couriers.`,
     },
     {
       q: language === 'bn' ? 'ক্যাশ অন ডেলিভারিতে কি অর্ডার করা যাবে?' : 'Is Cash on Delivery supported?',
@@ -77,7 +198,7 @@ export const HomePage: React.FC = () => {
         : 'Select bKash or Nagad at checkout to view our account number. Send money from your personal app, then enter your sender number and Transaction ID (TrxID).',
     },
     {
-      q: language === 'bn' ? 'কোনো পণ্য ত্রুটিপূর্ণ হলে রিটার্ন করা যাবে?' : 'What is your return and warranty policy?',
+      q: language === 'bn' ? 'পণ্য ত্রুটিপূর্ণ হলে কী করব?' : 'What is your return and warranty policy?',
       a: language === 'bn'
         ? 'আমরা ৭ দিনের সহজ রিপ্লেসমেন্ট ওয়ারেন্টি প্রদান করি। যেকোনো উৎপাদন ত্রুটির ক্ষেত্রে আমাদের সাথে যোগাযোগ করলে দ্রুত পরিবর্তন করে দেওয়া হয়।'
         : 'We offer a 7-day hassle-free replacement warranty for any manufacturing defect. Simply contact support with your order number for an immediate replacement.',
@@ -96,418 +217,577 @@ export const HomePage: React.FC = () => {
     },
   ];
 
+  const heroHeadline =
+    language === 'bn'
+      ? settings.heroBannerTaglineBn || settings.heroBannerTagline || 'আপনার জন্য সেরা প্রযুক্তি খুঁজে দিই।'
+      : settings.heroBannerTagline || 'We find the tech so you don’t have to.';
+  const heroHighlightIndex = language === 'en'
+    ? Math.max(
+        heroHeadline.lastIndexOf('don’t have to.'),
+        heroHeadline.lastIndexOf("don't have to.")
+      )
+    : -1;
+  const heroTitleLines = language === 'bn'
+    ? [settings.heroTitleLine1Bn || settings.heroTitleLine1, settings.heroTitleLine2Bn || settings.heroTitleLine2]
+        .filter(Boolean)
+        .join(' ')
+    : [settings.heroTitleLine1, settings.heroTitleLine2].filter(Boolean).join(' ');
+  const whatsappUrl = settings.whatsappNumber
+    ? `https://wa.me/${settings.whatsappNumber.replace(/[^0-9]/g, '')}`
+    : '';
+  const bestSellerTitle = hasSalesHistory
+    ? language === 'bn' ? 'সেরা বিক্রিত পণ্য' : 'Best Sellers'
+    : t.catalog.featuredProducts;
+
+  const promoCards = [
+    {
+      title: language === 'bn' ? 'সারাদেশে ডেলিভারি' : 'Nationwide Delivery',
+      description: language === 'bn'
+        ? `ঢাকায় ৳${settings.deliveryChargeInsideDhaka} · ঢাকার বাইরে ৳${settings.deliveryChargeOutsideDhaka}`
+        : `Dhaka ৳${settings.deliveryChargeInsideDhaka} · Outside Dhaka ৳${settings.deliveryChargeOutsideDhaka}`,
+      href: '/policies/delivery',
+      icon: Icons.delivery,
+      className: 'bg-quantum text-white',
+    },
+    {
+      title: t.trust.codTitle,
+      description: t.trust.codDesc,
+      href: '/shop',
+      icon: Icons.cod,
+      className: 'bg-[#071B3E] text-white',
+    },
+    {
+      title: language === 'bn' ? 'নতুন পণ্য' : 'New Arrivals',
+      description: language === 'bn' ? 'সর্বশেষ প্রযুক্তির নতুন সংযোজন' : 'See what just landed in store.',
+      href: '#new-arrivals',
+      icon: Icons.lightning,
+      className: 'bg-blue-50 text-[#071B3E] dark:bg-slate-800 dark:text-white',
+    },
+    {
+      title: language === 'bn' ? 'অর্ডার ট্র্যাক করুন' : 'Track Your Order',
+      description: language === 'bn' ? 'আপনার অর্ডারের বর্তমান অবস্থা দেখুন' : 'Check your latest order status.',
+      href: '/track-order',
+      icon: Icons.clock,
+      className: 'bg-slate-900 text-white dark:bg-slate-800',
+    },
+  ];
+
+  const adviceCards = [
+    {
+      title: language === 'bn' ? 'ক্রেতাদের রিভিউ' : 'Real Customer Reviews',
+      description: language === 'bn' ? 'যাচাইকৃত ক্রেতাদের অভিজ্ঞতা দেখুন।' : 'Read feedback from verified customers.',
+      href: '#customer-reviews',
+      icon: Icons.star,
+    },
+    {
+      title: language === 'bn' ? 'অর্ডার ও ডেলিভারি' : 'Order & Delivery Support',
+      description: language === 'bn' ? 'অর্ডার ট্র্যাক করুন এবং সহায়তা নিন।' : 'Track a delivery or get help with an order.',
+      href: '/track-order',
+      icon: Icons.delivery,
+    },
+    {
+      title: language === 'bn' ? 'আমাদের সম্পর্কে' : 'About QuantumTech',
+      description: language === 'bn'
+        ? 'আমাদের পণ্য যাচাইয়ের পদ্ধতি সম্পর্কে জানুন।'
+        : 'Learn how we choose and verify our products.',
+      href: '/about',
+      icon: Icons.shield,
+    },
+  ];
+
   return (
-    <div className="flex flex-col w-full overflow-hidden">
-      {/* 1. HERO SECTION */}
-      <section className="relative bg-surface py-10 sm:py-16 lg:py-20 border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            {/* Copy Column */}
-            <div className="lg:col-span-7 flex flex-col items-start max-w-[680px]">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-quantum-soft text-quantum caption-3 font-semibold mb-4 sm:mb-6">
+    <div className="flex w-full flex-col overflow-hidden">
+      <section className="bg-surface px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(260px,0.82fr)]">
+          <div className="relative flex min-h-[300px] items-center overflow-hidden rounded-2xl bg-[#071B3E] p-5 text-white shadow-card sm:min-h-[330px] sm:p-8 lg:p-10">
+            <img
+              src={settings.heroBannerImage || heroBannerImg}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 hidden h-full w-3/5 object-cover opacity-25 lg:block"
+              loading="eager"
+            />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#071B3E] via-[#071B3E]/95 to-[#071B3E]/55" />
+            <div className="relative z-10 max-w-2xl">
+              <span className="inline-flex items-center gap-2 rounded-full border border-blue-300/20 bg-blue-400/10 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-blue-200">
                 <FontAwesomeIcon icon={Icons.lightning} className="h-3 w-3" />
-                <span>
-                  {language === 'bn'
-                    ? (settings.heroBadgeTextBn || settings.heroBadgeText || t.hero.badge)
-                    : (settings.heroBadgeText || t.hero.badge)}
-                </span>
-              </div>
-
-              <h1 className="heading-3 sm:heading-1 font-bold tracking-tight text-ink mb-4 sm:mb-6 leading-tight">
-                <span className="hero-gradient-text-light block">
-                  {language === 'bn'
-                    ? (settings.heroTitleLine1Bn || settings.heroTitleLine1 || 'সেরা গ্যাজেট।')
-                    : (settings.heroTitleLine1 || 'Gear up.')}
-                </span>
-                <span className="text-quantum block">
-                  {language === 'bn'
-                    ? (settings.heroTitleLine2Bn || settings.heroTitleLine2 || 'দ্রুত চার্জিং।')
-                    : (settings.heroTitleLine2 || 'Charge fast.')}
-                </span>
-              </h1>
-
-              <p className="body-2 text-muted mb-6 sm:mb-8 max-w-[560px]">
                 {language === 'bn'
-                  ? (settings.heroSubtitleBn || settings.heroSubtitle || t.hero.subtitle)
-                  : (settings.heroSubtitle || t.hero.subtitle)}
+                  ? settings.heroBadgeTextBn || settings.heroBadgeText || t.hero.badge
+                  : settings.heroBadgeText || t.hero.badge}
+              </span>
+              <h1 className="mt-4 max-w-[16ch] text-3xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-4xl lg:text-5xl">
+                {heroHighlightIndex >= 0 ? (
+                  <>
+                    {heroHeadline.slice(0, heroHighlightIndex)}
+                    <span className="text-blue-400">
+                      {heroHeadline.slice(heroHighlightIndex)}
+                    </span>
+                  </>
+                ) : heroHeadline}
+              </h1>
+              {heroTitleLines && (
+                <p className="mt-2 text-sm font-semibold text-blue-300 sm:text-base">
+                  {heroTitleLines}
+                </p>
+              )}
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
+                {language === 'bn'
+                  ? settings.heroSubtitleBn || settings.heroSubtitle || t.hero.subtitle
+                  : settings.heroSubtitle || t.hero.subtitle}
               </p>
-
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto mb-6 sm:mb-8">
+              <div className="mt-5 flex flex-col gap-2.5 xs:flex-row">
                 <Link
                   to={settings.heroPrimaryCtaLink || '/shop'}
-                  className="btn-base bg-quantum text-white hover:bg-quantum-hover button-lg shadow-sm h-12 px-7 text-center min-h-[44px]"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-quantum px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-quantum-hover"
                 >
-                  <FontAwesomeIcon icon={Icons.cart} className="h-4 w-4" />
-                  <span>
-                    {language === 'bn'
-                      ? (settings.heroPrimaryCtaTextBn || settings.heroPrimaryCtaText || t.hero.shopNow)
-                      : (settings.heroPrimaryCtaText || t.hero.shopNow)}
-                  </span>
+                  <FontAwesomeIcon icon={Icons.cart} className="h-3.5 w-3.5" />
+                  {language === 'bn'
+                    ? settings.heroPrimaryCtaTextBn || settings.heroPrimaryCtaText || t.hero.shopNow
+                    : settings.heroPrimaryCtaText || t.hero.shopNow}
                 </Link>
-
                 <Link
                   to={settings.heroSecondaryCtaLink || '/shop'}
-                  className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-md h-12 px-5 text-center min-h-[44px]"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-slate-500/60 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
                 >
-                  <FontAwesomeIcon icon={Icons.category} className="h-4 w-4 text-muted" />
-                  <span>
-                    {language === 'bn'
-                      ? (settings.heroSecondaryCtaTextBn || settings.heroSecondaryCtaText || t.hero.browseCategories)
-                      : (settings.heroSecondaryCtaText || t.hero.browseCategories)}
-                  </span>
+                  <FontAwesomeIcon icon={Icons.category} className="h-3.5 w-3.5" />
+                  {language === 'bn'
+                    ? settings.heroSecondaryCtaTextBn || settings.heroSecondaryCtaText || t.hero.browseCategories
+                    : settings.heroSecondaryCtaText || t.hero.browseCategories}
                 </Link>
               </div>
-
-              {/* Social Proof Line */}
-              <div className="flex items-center gap-3 pt-4 border-t border-border w-full">
-                <div className="flex text-amber-400 text-xs">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <FontAwesomeIcon key={i} icon={Icons.star} className="h-3.5 w-3.5" />
+              <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-4 text-xs text-slate-300">
+                <span className="flex items-center gap-0.5 text-amber-400" aria-label={`${liveRating ?? 5} out of 5 stars`}>
+                  {Array.from({ length: liveRating === undefined ? 5 : Math.round(liveRating) }, (_, index) => (
+                    <FontAwesomeIcon key={index} icon={Icons.star} className="h-3 w-3" />
                   ))}
-                </div>
-                <span className="caption-2 text-muted">
-                  <strong className="text-ink font-semibold">
-                    {settings.heroRatingScore || '4.8 / 5 Rating'}
-                  </strong>{' '}
-                  {language === 'bn'
-                    ? (settings.heroRatingTextBn || settings.heroRatingText || 'সারাদেশে ২,৫০০+ সন্তুষ্ট ক্রেতা')
-                    : (settings.heroRatingText || 'from 2,500+ buyers across Bangladesh')}
                 </span>
+                <strong className="text-white">{ratingScore}</strong>
+                <span>{ratingContext}</span>
               </div>
             </div>
-
-            {/* Visual Column */}
-            <div className="lg:col-span-5 relative w-full">
-              <div className="relative rounded-2xl overflow-hidden border border-border bg-slate-900 dark:bg-[#181818] shadow-float group">
-                <img
-                  src={settings.heroBannerImage || heroBannerImg}
-                  alt={settings.storeName || "QuantumTech premium tech accessories showcase"}
-                  className="w-full h-auto object-cover group-hover:scale-102 transition-transform duration-500 ease-brand"
-                  loading="eager"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent dark:from-[#121212]/95 dark:via-[#121212]/40 flex flex-col justify-end p-5 sm:p-6">
-                  <span className="caption-3 px-2.5 py-1 rounded bg-quantum text-white inline-block w-fit mb-1 font-semibold">
-                    {language === 'bn'
-                      ? (settings.heroBannerBadgeBn || settings.heroBannerBadge || '১০০% জেনুইন টেক')
-                      : (settings.heroBannerBadge || '100% Genuine Tech')}
-                  </span>
-                  <p className="title-3 text-white font-semibold">
-                    {language === 'bn'
-                      ? (settings.heroBannerTaglineBn || settings.heroBannerTagline || 'আপনার জন্য সেরা টেক এক্সেসরিজ আমরাই নিশ্চিত করি।')
-                      : (settings.heroBannerTagline || 'We find the tech so you do not have to.')}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 2. CATEGORY SECTION */}
-      <section className="py-10 sm:py-14 bg-surface border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h2 className="heading-5 font-bold text-ink">{t.catalog.categories}</h2>
-              <p className="caption-1 text-muted mt-0.5">
-                {language === 'bn' ? 'আপনার প্রয়োজনীয় গ্যাজেট বিভাগ বাছাই করুন' : 'Browse verified tech by accessory category'}
-              </p>
-            </div>
-            <Link
-              to="/shop"
-              className="caption-1 text-quantum font-semibold hover:underline flex items-center gap-1.5"
-            >
-              <span>{t.catalog.viewAll}</span>
-              <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3" />
-            </Link>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4">
-            {categories.map((cat) => (
-              <CategoryCard key={cat.id} category={cat} />
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* DYNAMIC FEATURED CAMPAIGN / FESTIVAL BANNER (Placed right below Categories) */}
-      {featuredCampaign && (
-        <CampaignFeaturedSection campaign={featuredCampaign} />
-      )}
-
-      {/* 3. NEW ARRIVALS SECTION */}
-      <section className="py-12 sm:py-16 bg-surface-alt border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
-            <div>
-              <span className="caption-3 px-2.5 py-1 rounded bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-2 inline-block">
-                Just Landed
-              </span>
-              <h2 className="heading-4 sm:heading-3 text-ink font-bold">{t.catalog.newArrivals}</h2>
-              <p className="body-4 text-muted mt-1">
-                {language === 'bn' ? 'সর্বশেষ প্রযুক্তির নতুন সংযোজন' : 'Latest released chargers, earbuds and smart hardware'}
-              </p>
-            </div>
-
-            <Link
-              to="/shop"
-              className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-sm shadow-sm"
-            >
-              <span>{t.catalog.viewAll}</span>
-              <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3" />
-            </Link>
-          </div>
-
-          <ProductGrid products={newArrivals} />
-        </div>
-      </section>
-
-      {/* 4. FEATURED PRODUCTS SECTION */}
-      <section className="py-12 sm:py-16 bg-surface border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
-            <div>
-              <span className="caption-3 px-2.5 py-1 rounded bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-2 inline-block">
-                Top Rated Picks
-              </span>
-              <h2 className="heading-4 sm:heading-3 text-ink font-bold">{t.catalog.featuredProducts}</h2>
-              <p className="body-4 text-muted mt-1">
-                {language === 'bn' ? 'সবচেয়ে জনপ্রিয় এবং সর্বাধিক বিক্রিত গ্যাজেটস' : 'Customer-favorite essentials tested for peak performance'}
-              </p>
-            </div>
-
-            <Link
-              to="/shop"
-              className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-sm shadow-sm"
-            >
-              <span>{t.catalog.viewAll}</span>
-              <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3" />
-            </Link>
-          </div>
-
-          <ProductGrid products={featuredProducts} />
-        </div>
-      </section>
-
-      {/* 5. PROMOTIONAL BANNER SECTION */}
-      <section data-testid="promotional-banner" className="py-10 bg-surface-alt border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="relative rounded-2xl bg-slate-900 dark:bg-[#181818] text-white overflow-hidden p-6 sm:p-10 lg:p-12 border border-slate-800 shadow-float">
-            {/* Ambient Background Glow */}
-            <div className="absolute right-0 top-0 bottom-0 w-1/2 bg-gradient-to-l from-quantum/25 via-quantum/10 to-transparent pointer-events-none hidden sm:block" />
-
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center z-10 relative">
-              {/* Left Column: Offer Details */}
-              <div className="lg:col-span-7 flex flex-col items-start gap-4">
-                <span className="caption-3 px-3 py-1 rounded-full bg-quantum text-white font-semibold uppercase tracking-wider shadow-sm">
-                  {middleCampaign?.badgeText || 'Deal of the Week'}
-                </span>
-
-                <h2 className="heading-4 sm:heading-2 font-bold leading-tight">
-                  {middleCampaign ? (language === 'bn' && middleCampaign.nameBn ? middleCampaign.nameBn : middleCampaign.name) : 'GaN 65W Multi-Port Desktop Fast Charger'}
-                </h2>
-
-                <p className="body-3 text-slate-300 max-w-xl leading-relaxed">
-                  {middleCampaign ? (language === 'bn' && middleCampaign.descriptionBn ? middleCampaign.descriptionBn : middleCampaign.description) : 'Power your MacBook, iPad, and smartphone at the same time with advanced Gallium Nitride heat dissipation. Save 15% this week only.'}
-                </p>
-
-                <div className="flex flex-wrap items-center gap-3 sm:gap-4 mt-2">
-                  <Link
-                    to={middleCampaign?.landingPageSlug ? `/campaign/${middleCampaign.landingPageSlug}` : (middleCampaign?.customCtaLink || '/product/gan-65w-multi-port-desktop-fast-charger')}
-                    className="btn-base bg-quantum text-white hover:bg-quantum-hover button-md shadow-sm h-11 px-6 font-semibold"
-                  >
-                    <FontAwesomeIcon icon={Icons.cart} className="h-4 w-4 mr-1.5" />
-                    <span>{middleCampaign?.customCtaText || 'Shop Deal • ৳2,750'}</span>
-                  </Link>
-
-                  <Link
-                    to="/shop"
-                    className="btn-base bg-slate-800 text-slate-200 hover:bg-slate-700 button-sm h-11 px-4 font-semibold border border-slate-700"
-                  >
-                    <span>Explore Catalog</span>
-                  </Link>
-                </div>
-              </div>
-
-              {/* Right Column: Featured Charger Product Visual */}
-              <div className="lg:col-span-5 flex justify-center lg:justify-end">
-                <div className="relative w-full max-w-sm sm:max-w-md aspect-[4/3] rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950 shadow-2xl group">
-                  <img
-                    src={middleCampaign?.campaignImage || 'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=800&q=80'}
-                    alt={middleCampaign?.name || 'GaN 65W Multi-Port Desktop Fast Charger'}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-brand"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent flex items-end p-4">
-                    <div className="flex items-center justify-between w-full">
-                      <span className="caption-3 px-2.5 py-1 rounded-lg bg-quantum text-white font-semibold shadow-sm">
-                        {language === 'bn' ? '১৫% ছাড়' : 'Save 15%'}
-                      </span>
-                      <span className="caption-3 px-2.5 py-1 rounded-lg bg-slate-900/90 text-amber-300 font-mono font-bold border border-slate-700/80 shadow-xs">
-                        ৳2,750
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 6. WHY CHOOSE QUANTUMTECH? (Trust Pillars) */}
-      <section className="py-12 sm:py-16 bg-surface border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-10">
-            <span className="caption-3 px-3 py-1 rounded-full bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-2 inline-block">
-              {language === 'bn' ? 'আমাদের প্রতিশ্রুতি' : 'Why QuantumTech?'}
+            <span className="absolute bottom-4 right-4 hidden rounded-md bg-quantum px-2.5 py-1 text-[10px] font-bold text-white lg:inline-flex">
+              {language === 'bn'
+                ? settings.heroBannerBadgeBn || settings.heroBannerBadge || '১০০% জেনুইন টেক'
+                : settings.heroBannerBadge || '100% Genuine Tech'}
             </span>
-            <h2 className="heading-4 sm:heading-3 font-bold text-ink">
-              {language === 'bn' ? 'কেন কোয়ান্টাম টেক সেরা?' : 'Engineered for Trust and Speed'}
-            </h2>
-            <p className="body-4 text-muted mt-2">
-              Every detail built to ensure zero risk from checkout to doorstep.
-            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-xl bg-surface-alt border border-border shadow-card flex flex-col items-center text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-quantum-soft text-quantum mb-4">
-                <FontAwesomeIcon icon={Icons.cod} className="h-6 w-6" />
-              </div>
-              <h3 className="title-2 text-ink font-semibold mb-2">{t.trust.codTitle}</h3>
-              <p className="body-5 text-muted">{t.trust.codDesc}</p>
-            </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
+            {leadCampaign ? (
+              <Link
+                to={campaignLink(leadCampaign)}
+                className="group relative flex min-h-32 flex-col justify-between overflow-hidden rounded-2xl bg-quantum p-4 text-white transition-colors hover:bg-quantum-hover sm:min-h-36 sm:p-5"
+              >
+                {leadCampaign.campaignImage && (
+                  <>
+                    <img src={leadCampaign.campaignImage} alt="" className="absolute inset-0 h-full w-full object-cover opacity-20" />
+                    <span className="absolute inset-0 rounded-2xl bg-gradient-to-br from-quantum/60 to-[#071B3E]/70" />
+                  </>
+                )}
+                <span className="relative z-10 text-[10px] font-bold uppercase tracking-[0.14em] text-blue-100">
+                  {leadCampaign.badgeText || (language === 'bn' ? 'বিশেষ অফার' : 'Featured Offer')}
+                </span>
+                <span className="relative z-10">
+                  <span className="line-clamp-2 block text-base font-bold sm:text-lg">
+                    {language === 'bn' && leadCampaign.nameBn ? leadCampaign.nameBn : leadCampaign.name}
+                  </span>
+                  <span className="mt-1 line-clamp-2 block text-xs text-blue-100">
+                    {language === 'bn' && leadCampaign.descriptionBn
+                      ? leadCampaign.descriptionBn
+                      : leadCampaign.description}
+                  </span>
+                </span>
+                <span className="relative z-10 mt-3 inline-flex items-center gap-2 self-end text-xs font-semibold text-blue-100">
+                  {leadCampaign.customCtaText || (language === 'bn' ? 'সব অফার দেখুন' : 'Shop Eid Offers')}
+                  <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3 transition-transform group-hover:translate-x-1" />
+                </span>
+              </Link>
+            ) : (
+              <Link
+                to="/policies/delivery"
+                className="group flex min-h-32 flex-col justify-between rounded-2xl bg-quantum p-4 text-white transition-colors hover:bg-quantum-hover sm:min-h-36 sm:p-5"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-100">
+                  {language === 'bn' ? 'সারাদেশে ডেলিভারি' : 'Nationwide Delivery'}
+                </span>
+                <span>
+                  <span className="block text-base font-bold sm:text-lg">
+                    {language === 'bn' ? 'দ্রুত ও নির্ভরযোগ্য' : 'Fast & Reliable'}
+                  </span>
+                  <span className="mt-1 block text-xs text-blue-100">
+                    {language === 'bn'
+                      ? `ঢাকায় ৳${settings.deliveryChargeInsideDhaka} থেকে`
+                      : `From ৳${settings.deliveryChargeInsideDhaka} inside Dhaka`}
+                  </span>
+                </span>
+                <FontAwesomeIcon icon={Icons.arrowRight} className="relative z-10 mt-3 h-3 w-3 self-end transition-transform group-hover:translate-x-1" />
+              </Link>
+            )}
 
-            <div className="p-6 rounded-xl bg-surface-alt border border-border shadow-card flex flex-col items-center text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-quantum-soft text-quantum mb-4">
-                <FontAwesomeIcon icon={Icons.delivery} className="h-6 w-6" />
-              </div>
-              <h3 className="title-2 text-ink font-semibold mb-2">{t.trust.deliveryTitle}</h3>
-              <p className="body-5 text-muted">{t.trust.deliveryDesc}</p>
-            </div>
-
-            <div className="p-6 rounded-xl bg-surface-alt border border-border shadow-card flex flex-col items-center text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-quantum-soft text-quantum mb-4">
-                <FontAwesomeIcon icon={Icons.returns} className="h-6 w-6" />
-              </div>
-              <h3 className="title-2 text-ink font-semibold mb-2">{t.trust.returnsTitle}</h3>
-              <p className="body-5 text-muted">{t.trust.returnsDesc}</p>
-            </div>
+            {middleCampaign ? (
+              <Link
+                to={campaignLink(middleCampaign)}
+                className="group relative flex min-h-32 flex-col justify-between overflow-hidden rounded-2xl bg-[#0B2554] p-4 text-white transition-colors hover:bg-[#12366F] sm:min-h-36 sm:p-5"
+              >
+                {middleCampaign.campaignImage && (
+                  <>
+                    <img src={middleCampaign.campaignImage} alt="" className="absolute inset-0 h-full w-full object-cover opacity-20" />
+                    <span className="absolute inset-0 rounded-2xl bg-gradient-to-br from-[#0B2554]/60 to-[#071B3E]/80" />
+                  </>
+                )}
+                <span className="relative z-10 text-[10px] font-bold uppercase tracking-[0.14em] text-blue-200">
+                  {middleCampaign.badgeText || (language === 'bn' ? 'বিশেষ ডিল' : 'Limited-time Deal')}
+                </span>
+                <span className="relative z-10">
+                  <span className="line-clamp-2 block text-base font-bold sm:text-lg">
+                    {language === 'bn' && middleCampaign.nameBn ? middleCampaign.nameBn : middleCampaign.name}
+                  </span>
+                  <span className="mt-1 line-clamp-2 block text-xs text-slate-300">
+                    {language === 'bn' && middleCampaign.descriptionBn
+                      ? middleCampaign.descriptionBn
+                      : middleCampaign.description}
+                  </span>
+                </span>
+                <span className="relative z-10 mt-3 inline-flex items-center gap-2 self-end text-xs font-semibold text-blue-100">
+                  {middleCampaign.customCtaText || (language === 'bn' ? 'ডিল দেখুন' : 'Explore Deal')}
+                  <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3 transition-transform group-hover:translate-x-1" />
+                </span>
+              </Link>
+            ) : (
+              <Link
+                to="/shop"
+                className="group flex min-h-32 flex-col justify-between rounded-2xl bg-[#0B2554] p-4 text-white transition-colors hover:bg-[#12366F] sm:min-h-36 sm:p-5"
+              >
+                <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-200">
+                  {language === 'bn' ? 'নিরাপদ পেমেন্ট' : 'Easy Checkout'}
+                </span>
+                <span>
+                  <span className="block text-base font-bold sm:text-lg">{t.trust.codTitle}</span>
+                  <span className="mt-1 line-clamp-2 block text-xs text-slate-300">{t.trust.codDesc}</span>
+                </span>
+                <FontAwesomeIcon icon={Icons.arrowRight} className="mt-3 h-3 w-3 self-end transition-transform group-hover:translate-x-1" />
+              </Link>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Mandatory Tagline Reveal Section (Skill B11) */}
-      <TaglineReveal className="bg-surface-alt border-b border-border" />
-
-      {/* 7. BRAND STORY SECTION */}
-      <section className="py-12 sm:py-16 bg-surface border-b border-border">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <span className="caption-3 px-3 py-1 rounded-full bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-2 inline-block">
-            Our Purpose
-          </span>
-          <h2 className="heading-4 sm:heading-3 font-bold text-ink mb-4">
-            {language === 'bn' ? 'প্রযুক্তির নির্ভরযোগ্য সন্ধান' : 'Finding the Tech so You Don’t Have to'}
-          </h2>
-          <p className="body-2 text-muted leading-relaxed mb-6">
-            {language === 'bn'
-              ? 'কোয়ান্টাম টেক কোনো সাধারণ রিসেলার নয়। আমরা বাজারে প্রচলিত প্রতিটি চার্জার, কেবল এবং পাওয়ার ব্যাংক ল্যাব টেস্ট করে সত্য রেটিং ও স্থায়িত্ব নিশ্চিত করার পর আপনাদের জন্য সরবরাহ করি।'
-              : 'QuantumTech was created to end the frustration of fake cables, overheating power bricks, and exaggerated battery specs. Every gadget in our catalog undergoes rigorous bench testing before it reaches your hands.'}
-          </p>
-          <Link
-            to="/about"
-            className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-sm shadow-sm"
-          >
-            <FontAwesomeIcon icon={Icons.user} className="h-3.5 w-3.5 text-quantum" />
-            <span>Read Our Full Story</span>
-          </Link>
-        </div>
-      </section>
-
-      {/* 8. CUSTOMER REVIEWS (Approved Sample Reviews Only) */}
-      <section className="py-12 sm:py-16 bg-surface-alt border-b border-border">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 sm:mb-10 gap-4">
-            <div>
-              <span className="caption-3 px-2.5 py-1 rounded bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-2 inline-block">
-                Customer Voices
+      <section className="border-y border-border bg-surface py-3">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-3 px-4 sm:px-6 md:grid-cols-4 lg:px-8">
+          {[
+            { icon: Icons.cod, title: t.trust.codTitle, description: t.trust.codDesc },
+            { icon: Icons.delivery, title: t.trust.deliveryTitle, description: t.trust.deliveryDesc },
+            { icon: Icons.returns, title: t.trust.returnsTitle, description: t.trust.returnsDesc },
+            { icon: Icons.shield, title: t.trust.verifiedTitle, description: t.trust.verifiedDesc },
+          ].map((item) => (
+            <div key={item.title} className="flex min-w-0 items-center gap-2.5 py-1">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-quantum-soft text-quantum">
+                <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
               </span>
-              <h2 className="heading-4 sm:heading-3 font-bold text-ink">
-                {language === 'bn' ? 'গ্রাহকদের মতামত' : 'Real Reviews from Real Tech Enthusiasts'}
+              <span className="min-w-0">
+                <strong className="block truncate text-xs font-bold text-ink">{item.title}</strong>
+                <span className="line-clamp-1 block text-[10px] text-muted">{item.description}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section id="flash-deals" className="bg-surface px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <div className="mx-auto max-w-7xl rounded-2xl bg-[#071B3E] p-4 text-white sm:p-6">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-300">
+                {discountedProducts.length
+                  ? language === 'bn' ? 'সীমিত সময়ের অফার' : 'Limited-time offers'
+                  : language === 'bn' ? 'জনপ্রিয় পছন্দ' : 'Customer favourites'}
+              </span>
+              <h2 className="mt-1 text-xl font-bold sm:text-2xl">
+                {discountedProducts.length
+                  ? language === 'bn' ? 'ফ্ল্যাশ ডিল' : 'Flash Deals'
+                  : language === 'bn' ? 'জনপ্রিয় পণ্য' : 'Popular Picks'}
               </h2>
             </div>
-            <div className="flex items-center gap-2 text-sm text-muted">
-              <FontAwesomeIcon icon={Icons.circleCheck} className="text-success h-4 w-4" />
-              <span>Verified deliveries in Dhaka and beyond</span>
+            <div className="flex flex-wrap items-center gap-3">
+              {dealEndDate && (
+                <CampaignCountdownTimer
+                  targetDate={dealEndDate}
+                  label={language === 'bn' ? 'অফার শেষ:' : 'Deal ends:'}
+                  className="rounded-lg bg-white p-2 text-ink"
+                />
+              )}
+              <Link
+                to="/shop"
+                className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/10"
+              >
+                {t.catalog.viewAll}
+                <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3" />
+              </Link>
             </div>
           </div>
+          <div className="rounded-xl bg-surface p-3 sm:p-4">
+            <ProductGrid
+              products={discountedProducts.length ? discountedProducts : featuredProducts}
+              emptyTitle={language === 'bn' ? 'এখন কোনো পণ্য নেই' : 'No featured products yet'}
+              emptyDescription={language === 'bn'
+                ? 'নতুন পণ্য যোগ হলে এখানে দেখা যাবে।'
+                : 'New products and offers will appear here when available.'}
+            />
+          </div>
+        </div>
+      </section>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {approvedReviews.slice(0, 3).map((review) => (
-              <div
-                key={review.id}
-                className="p-6 rounded-xl border border-border bg-surface shadow-card flex flex-col justify-between"
+      <section className="bg-surface px-4 pb-6 sm:px-6 lg:px-8">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-3 sm:grid-cols-4">
+          {promoCards.map((card) => (
+            <Link
+              key={card.title}
+              to={card.href}
+              className={`group flex min-h-24 items-center gap-3 rounded-xl p-3 transition-transform hover:-translate-y-0.5 sm:min-h-28 sm:p-4 ${card.className}`}
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15">
+                <FontAwesomeIcon icon={card.icon} className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <strong className="block text-xs font-bold sm:text-sm">{card.title}</strong>
+                <span className="mt-1 line-clamp-2 block text-[10px] opacity-80 sm:text-xs">
+                  {card.description}
+                </span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section id="new-arrivals" className="border-t border-border bg-surface-alt px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <SectionHeading
+            label={language === 'bn' ? 'নতুন এসেছে' : 'Just Landed'}
+            title={t.catalog.newArrivals}
+            description={language === 'bn' ? 'সর্বশেষ প্রযুক্তির নতুন সংযোজন' : 'The latest additions to our collection.'}
+            actionHref="/shop"
+            actionLabel={t.catalog.viewAll}
+          />
+          <ProductGrid
+            products={newArrivals}
+            emptyTitle={language === 'bn' ? 'নতুন পণ্য শীঘ্রই আসছে' : 'New arrivals coming soon'}
+            emptyDescription={language === 'bn'
+              ? 'নতুন পণ্য যোগ হলে এই বিভাগটি আপডেট হবে।'
+              : 'This section will update when new products are added.'}
+          />
+        </div>
+      </section>
+
+      <section id="best-sellers" className="border-t border-border bg-surface px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <SectionHeading
+            label={hasSalesHistory ? (language === 'bn' ? 'ক্রেতাদের পছন্দ' : 'Customer Favourites') : (language === 'bn' ? 'বিশেষভাবে বাছাই করা' : 'Top Rated Picks')}
+            title={bestSellerTitle}
+            description={hasSalesHistory
+              ? (language === 'bn' ? 'ডেলিভার হওয়া অর্ডারের ভিত্তিতে সাজানো' : 'Ranked from delivered orders.')
+              : (language === 'bn' ? 'আমাদের নির্বাচিত ও জনপ্রিয় পণ্য' : 'Products selected by our team for your everyday setup.')}
+            actionHref="/shop"
+            actionLabel={t.catalog.viewAll}
+          />
+          <ProductGrid
+            products={bestSellers}
+            emptyTitle={language === 'bn' ? 'জনপ্রিয় পণ্য শীঘ্রই আসছে' : 'Popular picks coming soon'}
+            emptyDescription={language === 'bn'
+              ? 'পণ্য ডেলিভারি শুরু হলে এই তালিকা তৈরি হবে।'
+              : 'This list will build as products are delivered to customers.'}
+          />
+        </div>
+      </section>
+
+      <section id="shop-by-category" className="border-t border-border bg-surface-alt px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <SectionHeading
+            label={language === 'bn' ? 'সহজে খুঁজুন' : 'Find your gear'}
+            title={language === 'bn' ? 'ক্যাটাগরি অনুযায়ী কিনুন' : 'Shop by Category'}
+            description={language === 'bn' ? 'আপনার প্রয়োজনীয় এক্সেসরিজ ক্যাটাগরি বেছে নিন' : 'Browse verified accessories by category.'}
+            actionHref="/shop"
+            actionLabel={t.catalog.viewAll}
+          />
+          {categories.length ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              {categories.slice(0, 8).map((category) => (
+                <CategoryCard key={category.id} category={category} />
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-border bg-surface p-5 text-sm text-muted">
+              {language === 'bn' ? 'ক্যাটাগরি শীঘ্রই যোগ করা হবে।' : 'Categories will appear here when available.'}
+            </p>
+          )}
+        </div>
+      </section>
+
+      {brands.length > 0 && (
+        <section id="shop-by-brand" className="border-t border-border bg-surface px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <SectionHeading
+              label={language === 'bn' ? 'অফিসিয়াল ব্র্যান্ড' : 'Explore manufacturers'}
+              title={language === 'bn' ? 'ব্র্যান্ড অনুযায়ী কিনুন' : 'Shop by Brand'}
+              description={language === 'bn' ? 'আপনার পছন্দের ব্র্যান্ড খুঁজে নিন।' : 'Explore products from your favorite brands.'}
+            />
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+              {brands.map((brand) => (
+                <Link
+                  key={brand.name.toLocaleLowerCase()}
+                  to={`/search?q=${encodeURIComponent(brand.name)}`}
+                  className="flex min-h-20 flex-col justify-center rounded-xl border border-border bg-surface-alt px-4 py-3 transition-colors hover:border-quantum/40 hover:bg-quantum-soft"
+                >
+                  <span className="truncate text-sm font-bold text-ink">{brand.name}</span>
+                  <span className="mt-1 text-xs text-muted">
+                    {brand.productCount} {language === 'bn' ? 'টি পণ্য' : brand.productCount === 1 ? 'product' : 'products'}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="border-t border-slate-800 bg-[#071B3E] px-4 py-9 text-white sm:px-6 sm:py-12 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-5">
+            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-300">
+              {language === 'bn' ? 'কেন কোয়ান্টামটেক' : 'Why QuantumTech'}
+            </span>
+            <h2 className="mt-1 text-xl font-bold sm:text-2xl">
+              {language === 'bn' ? 'বিশ্বাসের সঙ্গে প্রযুক্তি বেছে নিন' : 'Honest tech advice, from search to doorstep'}
+            </h2>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {adviceCards.map((card) => (
+              <Link
+                key={card.title}
+                to={card.href}
+                className="group rounded-xl border border-white/10 bg-[#0B2554] p-4 transition-colors hover:border-blue-400/50 hover:bg-[#10316B] sm:p-5"
               >
-                <div>
-                  <div className="flex text-amber-400 mb-3">
-                    {Array.from({ length: review.rating }).map((_, i) => (
-                      <FontAwesomeIcon key={i} icon={Icons.star} className="h-3.5 w-3.5" />
+                <FontAwesomeIcon icon={card.icon} className="h-4 w-4 text-blue-300" />
+                <h3 className="mt-3 text-sm font-bold text-white">{card.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">{card.description}</p>
+              </Link>
+            ))}
+          </div>
+          <TaglineReveal tone="dark" className="!max-w-none !px-0 !py-8 sm:!py-10" />
+        </div>
+      </section>
+
+      <section id="customer-reviews" className="border-t border-border bg-surface-alt px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
+        <div className="mx-auto max-w-7xl">
+          <SectionHeading
+            label={language === 'bn' ? 'ক্রেতাদের কথা' : 'Customer Voices'}
+            title={language === 'bn' ? 'ক্রেতাদের মতামত' : 'What Our Customers Say'}
+            description={language === 'bn' ? 'অনুমোদিত গ্রাহক রিভিউ থেকে' : 'Feedback from approved customer reviews.'}
+          />
+          {approvedReviews.length ? (
+            <div className="grid gap-3 md:grid-cols-3">
+              {approvedReviews.slice(0, 3).map((review) => (
+                <article key={review.id} className="flex flex-col rounded-xl border border-border bg-surface p-4 sm:p-5">
+                  <div className="flex items-center gap-0.5 text-amber-500" aria-label={`${review.rating} out of 5 stars`}>
+                    {Array.from({ length: Math.max(0, Math.min(5, Math.round(review.rating))) }, (_, index) => (
+                      <FontAwesomeIcon key={index} icon={Icons.star} className="h-3 w-3" />
                     ))}
                   </div>
-                  <p className="body-4 text-ink mb-4 font-normal">
-                    "{review.comment}"
-                  </p>
-                </div>
-
-                <div className="pt-4 border-t border-border flex items-center justify-between">
-                  <div>
-                    <span className="title-4 font-semibold text-ink block">{review.reviewerName}</span>
-                    <span className="caption-5 text-muted block mt-0.5">{review.productName}</span>
+                  {review.title && <h3 className="mt-3 text-sm font-bold text-ink">{review.title}</h3>}
+                  <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">“{review.comment}”</p>
+                  <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
+                    <span>
+                      <strong className="block text-xs font-semibold text-ink">{review.reviewerName}</strong>
+                      <span className="mt-0.5 block text-[10px] text-muted">{review.productName}</span>
+                    </span>
+                    <span className="rounded-full bg-success-soft px-2 py-1 text-[10px] font-semibold text-success-dark">
+                      {review.isVerifiedPurchase
+                        ? language === 'bn' ? 'যাচাইকৃত ক্রয়' : 'Verified purchase'
+                        : language === 'bn' ? 'গ্রাহক রিভিউ' : 'Customer review'}
+                    </span>
                   </div>
-                  <span className="caption-5 text-success font-semibold px-2 py-0.5 rounded bg-success-soft">
-                    Verified
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-border bg-surface p-5 text-sm text-muted">
+              {language === 'bn'
+                ? 'এখনও কোনো অনুমোদিত রিভিউ নেই।'
+                : 'No approved customer reviews are available yet.'}
+            </p>
+          )}
         </div>
       </section>
 
-      {/* FAQ SECTION */}
-      <section className="py-12 sm:py-16 bg-surface border-b border-border">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-10">
-            <span className="caption-3 px-3 py-1 rounded-full bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-2 inline-block">
-              Frequently Asked Questions
-            </span>
-            <h2 className="heading-4 sm:heading-3 font-bold text-ink">
-              {language === 'bn' ? 'সাধারণ জিজ্ঞাসা' : 'Got Questions? We Have Answers.'}
+      <section className="bg-quantum px-4 py-6 text-white sm:px-6 sm:py-8 lg:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-bold sm:text-xl">
+              {language === 'bn' ? 'কী কিনবেন বুঝতে পারছেন না?' : 'Not sure what to buy? Ask our team.'}
             </h2>
-            <p className="body-4 text-muted mt-2">
-              Everything you need to know about deliveries, payment and warranties.
+            <p className="mt-1 text-sm text-blue-100">
+              {language === 'bn' ? 'সঠিক পণ্য বেছে নিতে আমরা সাহায্য করব।' : 'We can help you choose the right accessory.'}
             </p>
           </div>
-
-          <div className="flex flex-col gap-3.5">
-            {faqs.map((faq, idx) => (
-              <div
-                key={idx}
-                className="p-5 rounded-xl border border-border bg-surface-alt shadow-card"
+          <div className="flex flex-wrap gap-2">
+            {settings.messengerUrl && (
+              <a
+                href={settings.messengerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-bold text-quantum transition-colors hover:bg-blue-50"
               >
-                <h3 className="title-3 font-semibold text-ink mb-2">
-                  {faq.q}
-                </h3>
-                <p className="body-5 text-muted leading-relaxed">
-                  {faq.a}
-                </p>
-              </div>
-            ))}
+                <FontAwesomeIcon icon={Icons.messenger} className="h-3.5 w-3.5" />
+                {language === 'bn' ? 'মেসেঞ্জারে কথা বলুন' : 'Message Us'}
+              </a>
+            )}
+            {whatsappUrl ? (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-white/40 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-white/10"
+              >
+                <FontAwesomeIcon icon={Icons.whatsapp} className="h-3.5 w-3.5" />
+                WhatsApp
+              </a>
+            ) : (
+              <Link
+                to="/contact"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-white/40 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-white/10"
+              >
+                {t.nav.contact}
+              </Link>
+            )}
           </div>
         </div>
       </section>
 
+      <section id="faqs" className="border-t border-border bg-surface px-4 py-5 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-4xl">
+          <details className="group/faq rounded-xl border border-border bg-surface-alt">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 p-4 text-sm font-bold text-ink marker:hidden">
+              {language === 'bn' ? 'সাধারণ জিজ্ঞাসা' : 'Frequently Asked Questions'}
+              <FontAwesomeIcon
+                icon={Icons.chevronDown}
+                className="h-3 w-3 shrink-0 text-muted transition-transform group-open/faq:rotate-180"
+              />
+            </summary>
+            <div className="divide-y divide-border border-t border-border px-4">
+              {faqs.map((faq) => (
+                <details key={faq.q} className="group/faq-item py-3">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-ink marker:hidden">
+                    {faq.q}
+                    <FontAwesomeIcon
+                      icon={Icons.chevronDown}
+                      className="h-3 w-3 shrink-0 text-muted transition-transform group-open/faq-item:rotate-180"
+                    />
+                  </summary>
+                  <p className="pt-2 text-sm leading-relaxed text-muted">{faq.a}</p>
+                </details>
+              ))}
+            </div>
+          </details>
+        </div>
+      </section>
     </div>
   );
 };

@@ -2,6 +2,7 @@ package com.quantumtech.backend.controller;
 
 import com.quantumtech.backend.dto.ModerateReviewRequest;
 import com.quantumtech.backend.dto.ReviewRequest;
+import com.quantumtech.backend.dto.ReviewReplyRequest;
 import com.quantumtech.backend.model.Review;
 import com.quantumtech.backend.service.ReviewService;
 import jakarta.validation.Valid;
@@ -49,6 +50,13 @@ public class ReviewController {
                            Authentication authentication) {
         return reviews.moderate(id, request,
                 authentication == null ? "Admin" : authentication.getName());
+    }
+
+    @PatchMapping("/admin/reviews/{id}/reply")
+    public Review reply(@PathVariable String id,
+                        @Valid @RequestBody ReviewReplyRequest request,
+                        Authentication authentication) {
+        return reviews.reply(id, request, authentication == null ? "Admin" : authentication.getName());
     }
 
     @DeleteMapping("/admin/reviews/{id}")

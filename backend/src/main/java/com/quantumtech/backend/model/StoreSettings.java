@@ -19,6 +19,13 @@ public class StoreSettings {
     private String nagadNumber;
     private int deliveryChargeInsideDhaka = 70;
     private int deliveryChargeOutsideDhaka = 130;
+    private String insideDhakaDeliveryTime = "1-2 days";
+    private String outsideDhakaDeliveryTime = "2-4 days";
+    private boolean freeDeliveryEnabled;
+    private int freeDeliveryMinimum = 2000;
+    private boolean cashOnDeliveryEnabled = true;
+    private boolean bkashEnabled = true;
+    private boolean nagadEnabled = true;
     private int lowStockThreshold = 5;
     private String facebookUrl;
     private String instagramUrl;
@@ -26,6 +33,14 @@ public class StoreSettings {
     private String messengerUrl;
     private String address;
     private String businessHours;
+    private String storeLogoUrl;
+    private String currencyCode = "BDT";
+    private String timeZone = "Asia/Dhaka";
+    private String storefrontLanguage = "en";
+    private String orderNumberPrefix = "QT";
+    private boolean storeOpen = true;
+    private boolean maintenanceMode;
+    private boolean guestCheckoutEnabled = true;
     private String heroBadgeText;
     private String heroBadgeTextBn;
     private String heroTitleLine1;
@@ -48,4 +63,7 @@ public class StoreSettings {
     private String heroRatingScore;
     private String heroRatingText;
     private String heroRatingTextBn;
+    private boolean reviewApprovalRequired = true;
+    private boolean reviewVerifiedPurchaseRequired;
+    private boolean reviewEmailAlerts;
 }

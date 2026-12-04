@@ -5,9 +5,12 @@ import com.quantumtech.backend.dto.ReviewRequest;
 import com.quantumtech.backend.exception.ApiException;
 import com.quantumtech.backend.model.Product;
 import com.quantumtech.backend.model.Review;
+import com.quantumtech.backend.model.StoreSettings;
+import com.quantumtech.backend.dto.ReviewReplyRequest;
 import com.quantumtech.backend.repository.OrderRepository;
 import com.quantumtech.backend.repository.ProductRepository;
 import com.quantumtech.backend.repository.ReviewRepository;
+import com.quantumtech.backend.repository.SettingsRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -23,12 +26,17 @@ public class ReviewService {
     private final ReviewRepository reviews;
     private final OrderRepository orders;
     private final ProductRepository products;
+    private final SettingsRepository settings;
+    private final NotificationService notifications;
 
     public ReviewService(ReviewRepository reviews, OrderRepository orders,
-                         ProductRepository products) {
+                         ProductRepository products, SettingsRepository settings,
+                         NotificationService notifications) {
         this.reviews = reviews;
         this.orders = orders;
         this.products = products;
+        this.settings = settings;
+        this.notifications = notifications;
     }
 
     public List<Review> approved(String productId, String sortBy) {
@@ -87,6 +95,7 @@ public class ReviewService {
     public Review add(ReviewRequest request) {
         products.findById(request.productId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Product not found"));
+        StoreSettings reviewSettings = settings.findById("store").orElseGet(StoreSettings::new);
 
         boolean verified = false;
         String orderId = null;
@@ -113,6 +122,10 @@ public class ReviewService {
             orderId = order.getId();
             verifiedOrderNumber = order.getOrderNumber();
         }
+        if (reviewSettings.isReviewVerifiedPurchaseRequired() && !verified) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "A verified order number is required to submit a review");
+        }
 
         Review review = new Review();
         review.setId(UUID.randomUUID().toString());
@@ -127,9 +140,12 @@ public class ReviewService {
         review.setComment(request.comment().trim());
         review.setImages(request.images());
         review.setVerifiedPurchase(verified);
-        review.setStatus("Pending");
+        review.setStatus(reviewSettings.isReviewApprovalRequired() ? "Pending" : "Approved");
         review.setCreatedAt(Instant.now());
-        return reviews.save(review);
+        Review saved = reviews.save(review);
+        if ("Approved".equals(saved.getStatus())) recalculate(saved.getProductId());
+        if (reviewSettings.isReviewEmailAlerts()) notifications.notifyOwnerAboutReview(saved);
+        return saved;
     }
 
     public Review moderate(String id, ModerateReviewRequest request, String moderator) {
@@ -142,6 +158,16 @@ public class ReviewService {
         Review saved = reviews.save(review);
         recalculate(review.getProductId());
         return saved;
+    }
+
+    public Review reply(String id, ReviewReplyRequest request, String moderator) {
+        Review review = reviews.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Review not found"));
+        review.setAdminReply(request.reply().trim());
+        review.setRepliedBy(moderator);
+        review.setRepliedAt(Instant.now());
+        review.setUpdatedAt(Instant.now());
+        return reviews.save(review);
     }
 
     public void delete(String id) {

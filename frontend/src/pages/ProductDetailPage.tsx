@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faHeart } from '@fortawesome/free-solid-svg-icons';
+import { faHeart as faHeartOutline } from '@fortawesome/free-regular-svg-icons';
 import { productService } from '../services/productService';
 import { reviewService } from '../services/reviewService';
+import { settingsService } from '../services/settingsService';
 import { isBackendConnected, uploadReviewImage } from '../services/backend';
 import { compressImageFile } from '../utilities/imageUtils';
 import { promotionService } from '../services/promotionService';
@@ -30,9 +33,11 @@ export const ProductDetailPage: React.FC = () => {
   const [reviewSort, setReviewSort] = useState<'newest' | 'highest' | 'lowest'>('newest');
   const [reviews, setReviews] = useState<Review[]>(() => reviewService.getApprovedReviews(product?.id, 'newest'));
   const [reviewStats, setReviewStats] = useState<ReviewStats>(() => reviewService.getReviewStats(product?.id || ''));
+  const [storeSettings, setStoreSettings] = useState(() => settingsService.getSettings());
   const [reviewPageLimit, setReviewPageLimit] = useState(4);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [previewReviewImage, setPreviewReviewImage] = useState<string | null>(null);
+  const [wishlistedProductIds, setWishlistedProductIds] = useState<Set<string>>(() => new Set());
 
   // Review Form States
   const [reviewName, setReviewName] = useState('');
@@ -65,6 +70,12 @@ export const ProductDetailPage: React.FC = () => {
     };
   }, [slug, reviewSort]);
 
+  useEffect(() => {
+    const syncSettings = () => setStoreSettings(settingsService.getSettings());
+    window.addEventListener('quantum_settings_updated', syncSettings);
+    return () => window.removeEventListener('quantum_settings_updated', syncSettings);
+  }, []);
+
   if (!product) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-16 text-center">
@@ -91,7 +102,7 @@ export const ProductDetailPage: React.FC = () => {
   );
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
-  const [activeTab, setActiveTab] = useState<'description' | 'specs' | 'reviews'>('description');
+  const [activeTab, setActiveTab] = useState<'specs' | 'description' | 'reviews' | 'delivery'>('specs');
 
   // Swipeable Mobile Gallery Touch Handling
   const touchStartXRef = useRef<number | null>(null);
@@ -180,6 +191,24 @@ export const ProductDetailPage: React.FC = () => {
     if (!isOutOfStock && !isSeedProduct) {
       addToCart(product, selectedVariant, quantity);
     }
+  };
+
+  const handleBuyNow = () => {
+    if (!isOutOfStock && !isSeedProduct && addToCart(product, selectedVariant, quantity)) {
+      navigate('/checkout');
+    }
+  };
+
+  const handleWishlistToggle = () => {
+    setWishlistedProductIds((current) => {
+      const next = new Set(current);
+      if (next.has(product.id)) {
+        next.delete(product.id);
+      } else {
+        next.add(product.id);
+      }
+      return next;
+    });
   };
 
   // Variant change
@@ -319,6 +348,12 @@ export const ProductDetailPage: React.FC = () => {
       }
     }
 
+    if (storeSettings.reviewVerifiedPurchaseRequired && !reviewOrderNumber.trim()) {
+      errors.orderNumber = language === 'bn'
+        ? 'যাচাইকৃত ক্রয়ের জন্য অর্ডার নম্বর প্রয়োজন।'
+        : 'An order number is required for verified-purchase reviews.';
+    }
+
     if (Object.keys(errors).length > 0) {
       setReviewErrors(errors);
       return;
@@ -356,10 +391,15 @@ export const ProductDetailPage: React.FC = () => {
     setReviewImages([]);
     setReviewErrors({});
 
+    const needsApproval = result.review?.status !== 'Approved';
     showToast(
-      language === 'bn'
-        ? 'আপনার রিভিউ জমা হয়েছে! অ্যাডমিন অনুমোদনের পর প্রদর্শিত হবে।'
-        : 'Review submitted! It will appear publicly once approved by our moderation team.',
+      needsApproval
+        ? language === 'bn'
+          ? 'আপনার রিভিউ জমা হয়েছে! অ্যাডমিন অনুমোদনের পর প্রদর্শিত হবে।'
+          : 'Review submitted! It will appear publicly once approved by our moderation team.'
+        : language === 'bn'
+          ? 'আপনার রিভিউ প্রকাশিত হয়েছে।'
+          : 'Your review has been published.',
       'success'
     );
   };
@@ -378,16 +418,28 @@ export const ProductDetailPage: React.FC = () => {
     }
   };
 
+  const getVariantSwatchColor = (value: string) => {
+    const color = value.toLowerCase();
+    if (/white|pearl|silver/.test(color)) return '#f8fafc';
+    if (/black|obsidian|midnight|charcoal/.test(color)) return '#111827';
+    if (/blue|cobalt|navy/.test(color)) return '#2563eb';
+    if (/gray|grey|slate/.test(color)) return '#64748b';
+    if (/red|crimson/.test(color)) return '#dc2626';
+    if (/green|emerald/.test(color)) return '#16a34a';
+    if (/gold|yellow/.test(color)) return '#d4a017';
+    return '#94a3b8';
+  };
+
   const variantAttribute = product.variants && product.variants.length > 0 ? product.variants[0].attribute : 'colour';
+  const isWishlisted = wishlistedProductIds.has(product.id);
   const discountAmount = promoOriginalPrice && promoOriginalPrice > activePrice ? promoOriginalPrice - activePrice : 0;
   const discountPercent = promoOriginalPrice && promoOriginalPrice > activePrice ? Math.round((discountAmount / promoOriginalPrice) * 100) : 0;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-28 md:pb-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 pb-32 md:pb-12">
       {/* Breadcrumb Navigation */}
       <Breadcrumb
         items={[
-          { label: t.nav.home, href: '/' },
           { label: t.nav.shop, href: '/shop' },
           {
             label: language === 'bn' ? product.categoryNameBn : product.categoryName,
@@ -398,11 +450,11 @@ export const ProductDetailPage: React.FC = () => {
       />
 
       {/* Main Product Showcase Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 mt-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-10 mt-6 items-start">
         {/* Left: Product Image Gallery (Up to 6 images, swipeable on mobile) */}
-        <div className="lg:col-span-6 flex flex-col gap-4">
+        <div className="flex flex-col gap-4">
           <div
-            className="relative aspect-square w-full rounded-2xl overflow-hidden bg-surface border border-border p-2 shadow-sm select-none group"
+            className="relative aspect-square w-full rounded-2xl overflow-hidden bg-surface border border-border p-4 sm:p-8 shadow-sm select-none group"
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
@@ -413,7 +465,7 @@ export const ProductDetailPage: React.FC = () => {
               onError={(e) => {
                 (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5?auto=format&fit=crop&w=800&q=80';
               }}
-              className="h-full w-full object-cover rounded-xl transition-all duration-300"
+              className="h-full w-full object-contain rounded-xl transition-all duration-300"
             />
 
             {/* Badges on Gallery */}
@@ -496,7 +548,7 @@ export const ProductDetailPage: React.FC = () => {
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5?auto=format&fit=crop&w=400&q=80';
                     }}
-                    className="h-full w-full object-cover rounded-lg"
+                    className="h-full w-full object-contain rounded-lg"
                   />
                 </button>
               ))}
@@ -505,7 +557,7 @@ export const ProductDetailPage: React.FC = () => {
         </div>
 
         {/* Right: Product Information & Purchase Controls */}
-        <div className="lg:col-span-6 flex flex-col gap-5">
+        <div className="flex flex-col gap-4">
           {/* Category Chip & Stock Status */}
           <div className="flex items-center justify-between gap-3">
             <Link
@@ -566,6 +618,10 @@ export const ProductDetailPage: React.FC = () => {
             </span>
           </div>
 
+          <p className="body-3 text-muted leading-relaxed line-clamp-3">
+            {productDesc}
+          </p>
+
           {/* Price Box with Discount Information & Optional Countdown Timer */}
           <div className="p-4 rounded-xl bg-surface border border-border shadow-sm">
             {countdownEnd && (
@@ -620,11 +676,36 @@ export const ProductDetailPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="flex flex-wrap gap-2.5">
+              <div className={`flex flex-wrap gap-2.5 ${variantAttribute === 'colour' ? 'items-start' : ''}`}>
                 {product.variants.map((v) => {
                   const isSelected = selectedVariant?.id === v.id;
                   const isVarOutOfStock = v.stock <= 0;
                   const label = language === 'bn' ? v.valueBn || v.value : v.value;
+
+                  if (variantAttribute === 'colour') {
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        data-testid={`variant-btn-${v.id}`}
+                        onClick={() => handleVariantSelect(v)}
+                        aria-label={`${label}${isVarOutOfStock ? `, ${t.product.outOfStock}` : ''}`}
+                        aria-pressed={isSelected}
+                        title={`${label} · ${formatCurrency(promotionService.calculateProductPrice(product, v.id).finalPrice, language)}`}
+                        className={`flex min-w-14 flex-col items-center gap-1.5 rounded-xl px-1.5 py-1 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quantum ${
+                          isVarOutOfStock ? 'opacity-55' : ''
+                        }`}
+                      >
+                        <span
+                          className={`h-8 w-8 rounded-full border border-border shadow-sm ${
+                            isSelected ? 'ring-2 ring-quantum ring-offset-2 ring-offset-surface' : ''
+                          }`}
+                          style={{ backgroundColor: getVariantSwatchColor(v.value) }}
+                        />
+                        <span className="max-w-20 truncate caption-5 text-muted">{label}</span>
+                      </button>
+                    );
+                  }
 
                   return (
                     <button
@@ -692,7 +773,7 @@ export const ProductDetailPage: React.FC = () => {
                 : 'Sample catalog preview. Ordering is disabled until an administrator adds real products.'}
             </p>
           )}
-          <div className="hidden sm:flex items-center gap-4 pt-2">
+          <div className="hidden sm:flex items-end gap-3 pt-2">
             <div className="flex flex-col">
               <span className="caption-4 text-muted mb-1 font-semibold">{t.product.quantity}</span>
               <QuantitySelector
@@ -703,7 +784,7 @@ export const ProductDetailPage: React.FC = () => {
               />
             </div>
 
-            <div className="flex-1 self-end">
+            <div className="flex-1">
               <button
                 type="button"
                 data-testid="add-to-cart-btn"
@@ -723,7 +804,34 @@ export const ProductDetailPage: React.FC = () => {
                 </span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handleWishlistToggle}
+              aria-label={isWishlisted ? `Remove ${productName} from wishlist` : `Add ${productName} to wishlist`}
+              aria-pressed={isWishlisted}
+              className={`wishlist-heart flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border bg-surface shadow-sm transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 ${
+                isWishlisted ? 'wishlist-heart-active' : ''
+              }`}
+            >
+              <FontAwesomeIcon icon={isWishlisted ? faHeart : faHeartOutline} className="h-5 w-5" />
+            </button>
           </div>
+
+          <button
+            type="button"
+            data-testid="buy-now-btn"
+            onClick={handleBuyNow}
+            disabled={isOutOfStock || isSeedProduct}
+            className={`btn-base hidden sm:flex h-12 w-full items-center justify-center gap-2 font-semibold shadow-sm ${
+              isOutOfStock || isSeedProduct
+                ? 'cursor-not-allowed border border-border bg-slate-300 text-slate-500'
+                : 'bg-ink text-white hover:bg-slate-800 active:scale-[0.99]'
+            }`}
+          >
+            <FontAwesomeIcon icon={Icons.lightning} className="h-4 w-4" />
+            <span>{language === 'bn' ? 'এখনই কিনুন' : 'Buy Now'}</span>
+          </button>
 
           {/* Social Share & Direct Chat Actions */}
           <div className="pt-4 border-t border-border flex flex-col gap-3">
@@ -731,7 +839,7 @@ export const ProductDetailPage: React.FC = () => {
               <span className="caption-3 font-semibold text-muted uppercase tracking-wider">
                 {t.product.share}:
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {/* Facebook Share */}
                 <button
                   type="button"
@@ -788,25 +896,33 @@ export const ProductDetailPage: React.FC = () => {
               </button>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-2 border-t border-border pt-4">
+            {[
+              { icon: Icons.cod, title: t.trust.codTitle, description: t.trust.codDesc },
+              { icon: Icons.delivery, title: t.trust.deliveryTitle, description: t.trust.deliveryDesc },
+              { icon: Icons.returns, title: t.trust.returnsTitle, description: t.trust.returnsDesc },
+              { icon: Icons.shield, title: t.trust.verifiedTitle, description: t.trust.verifiedDesc },
+            ].map((item) => (
+              <div key={item.title} className="flex items-start gap-2 rounded-xl bg-surface-alt p-3">
+                <FontAwesomeIcon icon={item.icon} className="mt-0.5 h-4 w-4 shrink-0 text-quantum" />
+                <div className="min-w-0">
+                  <p className="caption-3 font-semibold text-ink">{item.title}</p>
+                  <p className="caption-5 mt-0.5 line-clamp-2 text-muted">{item.description}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Tabs: Description, Technical Specifications, Customer Reviews */}
+      {/* Tabs: Specifications, Description, Customer Reviews, Delivery & Returns */}
       <div className="mt-16 pt-8 border-t border-border">
-        <div className="flex border-b border-border gap-4 sm:gap-8 overflow-x-auto scrollbar-none">
+        <div role="tablist" className="flex border-b border-border gap-4 sm:gap-8 overflow-x-auto scrollbar-none">
           <button
             type="button"
-            onClick={() => setActiveTab('description')}
-            className={`pb-3 title-3 font-semibold transition-colors border-b-2 whitespace-nowrap ${
-              activeTab === 'description'
-                ? 'border-quantum text-quantum'
-                : 'border-transparent text-muted hover:text-ink'
-            }`}
-          >
-            {t.product.description}
-          </button>
-          <button
-            type="button"
+            role="tab"
+            aria-selected={activeTab === 'specs'}
             onClick={() => setActiveTab('specs')}
             className={`pb-3 title-3 font-semibold transition-colors border-b-2 whitespace-nowrap ${
               activeTab === 'specs'
@@ -818,6 +934,21 @@ export const ProductDetailPage: React.FC = () => {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'description'}
+            onClick={() => setActiveTab('description')}
+            className={`pb-3 title-3 font-semibold transition-colors border-b-2 whitespace-nowrap ${
+              activeTab === 'description'
+                ? 'border-quantum text-quantum'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            {t.product.description}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'reviews'}
             data-testid="reviews-tab-btn"
             onClick={() => setActiveTab('reviews')}
             className={`pb-3 title-3 font-semibold transition-colors border-b-2 whitespace-nowrap ${
@@ -827,6 +958,19 @@ export const ProductDetailPage: React.FC = () => {
             }`}
           >
             {t.product.customerReviews} ({reviews.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'delivery'}
+            onClick={() => setActiveTab('delivery')}
+            className={`pb-3 title-3 font-semibold transition-colors border-b-2 whitespace-nowrap ${
+              activeTab === 'delivery'
+                ? 'border-quantum text-quantum'
+                : 'border-transparent text-muted hover:text-ink'
+            }`}
+          >
+            {language === 'bn' ? 'ডেলিভারি ও রিটার্ন' : 'Delivery & Returns'}
           </button>
         </div>
 
@@ -865,21 +1009,112 @@ export const ProductDetailPage: React.FC = () => {
           )}
 
           {activeTab === 'specs' && (
-            <div className="max-w-2xl rounded-xl border border-border bg-surface overflow-hidden shadow-sm">
-              <table className="w-full text-left text-sm">
-                <tbody>
-                  {Object.entries(specifications).map(([key, val], idx) => (
-                    <tr key={key} className={idx % 2 === 0 ? 'bg-surface-alt' : 'bg-surface'}>
-                      <td className="py-3 px-4 font-semibold text-muted w-1/3 border-b border-border/50">
-                        {key}
-                      </td>
-                      <td className="py-3 px-4 text-ink font-medium border-b border-border/50">
-                        {val}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.9fr)]">
+              <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
+                {Object.keys(specifications).length > 0 ? (
+                  <table className="w-full text-left text-sm">
+                    <tbody>
+                      {Object.entries(specifications).map(([key, val], idx) => (
+                        <tr key={key} className={idx % 2 === 0 ? 'bg-surface-alt' : 'bg-surface'}>
+                          <td className="w-1/3 border-b border-border/50 px-4 py-3 font-semibold text-muted">
+                            {key}
+                          </td>
+                          <td className="border-b border-border/50 px-4 py-3 font-medium text-ink">
+                            {val}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : (
+                  <p className="p-6 text-sm text-muted">
+                    {language === 'bn' ? 'এই পণ্যের জন্য স্পেসিফিকেশন যোগ করা হয়নি।' : 'No specifications have been added for this product yet.'}
+                  </p>
+                )}
+              </div>
+
+              <aside className="rounded-xl border border-border bg-surface p-5 shadow-sm">
+                <div className="flex items-end gap-2">
+                  <span className="heading-2 font-extrabold text-ink">
+                    {formatNumber((reviewStats.totalCount > 0 ? reviewStats.averageRating : product.rating).toFixed(1), language)}
+                  </span>
+                  <span className="caption-2 pb-1 text-muted">/ 5</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <span className="flex text-amber-400" aria-label={`${reviewStats.averageRating} out of 5 stars`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <FontAwesomeIcon
+                        key={star}
+                        icon={Icons.star}
+                        className={`h-4 w-4 ${star <= Math.round(reviewStats.totalCount > 0 ? reviewStats.averageRating : product.rating) ? 'text-amber-400' : 'text-slate-200'}`}
+                      />
+                    ))}
+                  </span>
+                  <span className="caption-3 text-muted">
+                    {formatNumber(reviewStats.totalCount, language)} {language === 'bn' ? 'টি রিভিউ' : 'customer reviews'}
+                  </span>
+                </div>
+                <div className="mt-5 space-y-2.5">
+                  {[5, 4, 3, 2, 1].map((star) => {
+                    const percentage = reviewStats.percentages[star as 1 | 2 | 3 | 4 | 5] || 0;
+                    return (
+                      <div key={star} className="flex items-center gap-2">
+                        <span className="w-8 caption-4 text-muted">{star} ★</span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-muted">
+                          <div className="h-full rounded-full bg-amber-400" style={{ width: `${percentage}%` }} />
+                        </div>
+                        <span className="w-9 text-right caption-5 text-muted">{formatNumber(percentage, language)}%</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('reviews')}
+                  className="btn-base mt-5 w-full justify-center border border-border bg-surface-alt text-ink hover:border-quantum hover:text-quantum button-sm font-semibold"
+                >
+                  {language === 'bn' ? 'সব রিভিউ দেখুন' : 'Read all reviews'}
+                </button>
+              </aside>
+            </div>
+          )}
+
+          {activeTab === 'delivery' && (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-quantum-soft text-quantum">
+                    <FontAwesomeIcon icon={Icons.delivery} className="h-5 w-5" />
+                  </span>
+                  <h3 className="title-2 font-bold text-ink">{t.policies.deliveryTitle}</h3>
+                </div>
+                <div className="space-y-3 body-3 leading-relaxed text-muted">
+                  <p>{t.policies.deliveryInsideDhaka}</p>
+                  <p>{t.policies.deliveryOutsideDhaka}</p>
+                  <p className="rounded-lg bg-surface-alt p-3">{t.policies.deliveryCourierNote}</p>
+                </div>
+                <Link to="/policies/delivery" className="mt-4 inline-flex items-center gap-2 caption-3 font-semibold text-quantum hover:underline">
+                  {language === 'bn' ? 'সম্পূর্ণ ডেলিভারি নীতি' : 'Full delivery policy'}
+                  <FontAwesomeIcon icon={Icons.chevronRight} className="h-3 w-3" />
+                </Link>
+              </section>
+              <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
+                <div className="mb-3 flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-quantum-soft text-quantum">
+                    <FontAwesomeIcon icon={Icons.returns} className="h-5 w-5" />
+                  </span>
+                  <h3 className="title-2 font-bold text-ink">{t.policies.returnsTitle}</h3>
+                </div>
+                <div className="space-y-3 body-3 leading-relaxed text-muted">
+                  <p>{t.policies.returnsCoverage}</p>
+                  <p>{t.policies.returnsConditions}</p>
+                  <p className="rounded-lg bg-surface-alt p-3">{t.policies.returnsProcess}</p>
+                </div>
+                <Link to="/policies/returns" className="mt-4 inline-flex items-center gap-2 caption-3 font-semibold text-quantum hover:underline">
+                  {language === 'bn' ? 'সম্পূর্ণ রিটার্ন নীতি' : 'Full returns policy'}
+                  <FontAwesomeIcon icon={Icons.chevronRight} className="h-3 w-3" />
+                </Link>
+              </section>
             </div>
           )}
 
@@ -1077,6 +1312,15 @@ export const ProductDetailPage: React.FC = () => {
                         {rev.comment}
                       </p>
 
+                      {rev.adminReply && (
+                        <div className="ml-3 border-l-2 border-quantum/30 pl-3 py-1">
+                          <p className="caption-4 font-bold text-ink">
+                            {language === 'bn' ? 'দোকানের উত্তর' : 'Store reply'}
+                          </p>
+                          <p className="caption-3 text-slate-600 mt-1 whitespace-pre-line">{rev.adminReply}</p>
+                        </div>
+                      )}
+
                       {/* Uploaded Photos Thumbnails */}
                       {rev.images && rev.images.length > 0 && (
                         <div className="flex flex-wrap gap-2.5 pt-2">
@@ -1147,42 +1391,61 @@ export const ProductDetailPage: React.FC = () => {
       </div>
 
       {/* Mobile Sticky Bottom Action Bar (One-hand friendly) */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-surface border-t border-border p-3 shadow-float flex items-center justify-between gap-3">
-        <div className="flex flex-col">
-          <span className="caption-5 text-muted">
-            {language === 'bn' ? 'মোট মূল্য' : 'Total Price'}
-          </span>
-          <span className="title-3 font-bold text-ink">
-            {formatCurrency(activePrice * quantity, language)}
-          </span>
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 flex flex-col gap-2 border-t border-border bg-surface p-3 shadow-float">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col">
+            <span className="caption-5 text-muted">{language === 'bn' ? 'মোট মূল্য' : 'Total Price'}</span>
+            <span className="title-3 font-bold text-ink">{formatCurrency(activePrice * quantity, language)}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleWishlistToggle}
+              aria-label={isWishlisted ? `Remove ${productName} from wishlist` : `Add ${productName} to wishlist`}
+              aria-pressed={isWishlisted}
+              className={`wishlist-heart flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-surface shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 ${
+                isWishlisted ? 'wishlist-heart-active' : ''
+              }`}
+            >
+              <FontAwesomeIcon icon={isWishlisted ? faHeart : faHeartOutline} className="h-4 w-4" />
+            </button>
+            <QuantitySelector
+              quantity={quantity}
+              max={activeStock}
+              onChange={setQuantity}
+              disabled={isOutOfStock || isSeedProduct}
+              className="shrink-0"
+            />
+          </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          {/* Quick Stepper on Mobile */}
-          <QuantitySelector
-            quantity={quantity}
-            max={activeStock}
-            onChange={setQuantity}
-            disabled={isOutOfStock || isSeedProduct}
-          />
-
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             data-testid="add-to-cart-mobile-btn"
             onClick={handleAddToCart}
             disabled={isOutOfStock || isSeedProduct}
-            className={`btn-base h-11 px-4 button-sm text-white shadow-sm font-semibold whitespace-nowrap ${
+            className={`btn-base h-11 justify-center button-sm text-white shadow-sm font-semibold ${
               isOutOfStock || isSeedProduct
-                ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                ? 'cursor-not-allowed bg-slate-300 text-slate-500'
                 : 'bg-quantum hover:bg-quantum-hover active:scale-95'
             }`}
           >
             <FontAwesomeIcon icon={Icons.cart} className="h-3.5 w-3.5" />
-            <span>
-              {isSeedProduct
-                ? (language === 'bn' ? 'শুধু নমুনা' : 'Preview only')
-                : isOutOfStock ? t.product.outOfStock : t.product.addToCart}
-            </span>
+            <span>{isSeedProduct ? (language === 'bn' ? 'শুধু নমুনা' : 'Preview only') : isOutOfStock ? t.product.outOfStock : t.product.addToCart}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="buy-now-mobile-btn"
+            onClick={handleBuyNow}
+            disabled={isOutOfStock || isSeedProduct}
+            className={`btn-base h-11 justify-center button-sm font-semibold ${
+              isOutOfStock || isSeedProduct
+                ? 'cursor-not-allowed bg-slate-300 text-slate-500'
+                : 'bg-ink text-white hover:bg-slate-800 active:scale-95'
+            }`}
+          >
+            <FontAwesomeIcon icon={Icons.lightning} className="h-3.5 w-3.5" />
+            <span>{language === 'bn' ? 'এখনই কিনুন' : 'Buy Now'}</span>
           </button>
         </div>
       </div>
@@ -1343,11 +1606,14 @@ export const ProductDetailPage: React.FC = () => {
                 )}
               </div>
 
-              {/* Order Number (Optional for Verified Badge) */}
+              {/* Order Number (Required when verified purchases are enforced) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="caption-3 font-semibold text-ink">
-                    {language === 'bn' ? 'অর্ডার নম্বর (ঐচ্ছিক)' : 'Order Number (Optional)'}
+                    {language === 'bn'
+                      ? `অর্ডার নম্বর (${storeSettings.reviewVerifiedPurchaseRequired ? 'আবশ্যক' : 'ঐচ্ছিক'})`
+                      : `Order Number (${storeSettings.reviewVerifiedPurchaseRequired ? 'Required' : 'Optional'})`}
+                    {storeSettings.reviewVerifiedPurchaseRequired && <span className="text-error"> *</span>}
                   </label>
                   <span className="caption-4 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded font-medium border border-emerald-200">
                     {language === 'bn' ? 'যাচাইকৃত ব্যাজ পাবেন' : 'Unlocks Verified Badge'}
@@ -1355,11 +1621,16 @@ export const ProductDetailPage: React.FC = () => {
                 </div>
                 <input
                   type="text"
+                  required={Boolean(storeSettings.reviewVerifiedPurchaseRequired)}
                   value={reviewOrderNumber}
-                  onChange={(e) => setReviewOrderNumber(e.target.value)}
+                  onChange={(e) => {
+                    setReviewOrderNumber(e.target.value);
+                    if (reviewErrors.orderNumber) setReviewErrors((prev) => ({ ...prev, orderNumber: '' }));
+                  }}
                   placeholder="QT-XXXXXX-XXXX"
-                  className="w-full rounded-xl border border-border px-3.5 py-2 text-sm text-ink font-mono focus:outline-none focus:ring-2 focus:ring-quantum bg-surface placeholder:text-muted/60"
+                  className={`w-full rounded-xl border px-3.5 py-2 text-sm text-ink font-mono focus:outline-none focus:ring-2 focus:ring-quantum bg-surface placeholder:text-muted/60 ${reviewErrors.orderNumber ? 'border-error ring-1 ring-error' : 'border-border'}`}
                 />
+                {reviewErrors.orderNumber && <p className="caption-4 text-error font-medium mt-1">{reviewErrors.orderNumber}</p>}
                 <p className="caption-4 text-muted mt-1">
                   {language === 'bn'
                     ? 'আপনার অর্ডারের কোড দিলে স্বয়ংক্রিয়ভাবে "যাচাইকৃত ক্রেতা" ব্যাজ যুক্ত হবে।'

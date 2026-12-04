@@ -2,6 +2,7 @@ package com.quantumtech.backend.service;
 
 import com.quantumtech.backend.model.NotificationLog;
 import com.quantumtech.backend.model.Order;
+import com.quantumtech.backend.model.Review;
 import com.quantumtech.backend.model.StoreSettings;
 import com.quantumtech.backend.repository.NotificationLogRepository;
 import com.quantumtech.backend.repository.OrderRepository;
@@ -61,5 +62,14 @@ public class NotificationService {
             stored.setUpdatedAt(Instant.now());
             orders.save(stored);
         });
+    }
+
+    @Async
+    public void notifyOwnerAboutReview(Review review) {
+        StoreSettings store = settings.findById("store").orElseGet(StoreSettings::new);
+        String recipient = store.getOwnerNotificationEmail();
+        if (recipient == null || recipient.isBlank()) recipient = store.getEmail();
+        if (recipient == null || recipient.isBlank()) recipient = "admin@quantumtech.com";
+        mailService.sendReviewNotification(recipient, review);
     }
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { ProductDiscount, DiscountType, DiscountProductItem } from '../../types';
 import { promotionService } from '../../services/promotionService';
@@ -9,6 +10,7 @@ import { Icons } from '../../utilities/icons';
 
 export const AdminDiscountsPage: React.FC = () => {
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [discounts, setDiscounts] = useState<ProductDiscount[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -84,6 +86,15 @@ export const AdminDiscountsPage: React.FC = () => {
     }
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    const editId = searchParams.get('edit');
+    const discount = editId ? discounts.find((item) => item.id === editId) : undefined;
+    if (discount) {
+      openEditModal(discount);
+      setSearchParams(new URLSearchParams(), { replace: true });
+    }
+  }, [discounts, searchParams, setSearchParams]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -34,6 +34,9 @@ class OrderPublicResponseTest {
         o.setPaymentStatus(paymentStatus);
         o.setIdempotencyKey("secret-key");
         o.setNotificationStatus("Failed");
+        o.setInternalNote("private admin note");
+        o.setCourier("Pathao");
+        o.setTrackingNumber("private-tracking-number");
         o.setCreatedAt(t0);
         OrderItem item = new OrderItem();
         item.setProductName("Charger");
@@ -67,6 +70,9 @@ class OrderPublicResponseTest {
         assertFalse(json.contains("secret-key"), json);
         assertFalse(json.contains("idempotencyKey"), json);
         assertFalse(json.contains("notificationStatus"), json);
+        assertFalse(json.contains("private admin note"), json);
+        assertFalse(json.contains("private-tracking-number"), json);
+        assertFalse(json.contains("\"courier\""), json);
         assertFalse(json.contains("rude"), "admin notes must not reach customers");
         assertFalse(json.contains("statement ref"), "admin notes must not reach customers");
         assertTrue(json.contains("\"orderNumber\":\"QT-261123-0001\""));

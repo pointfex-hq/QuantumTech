@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { Order, OrderStatus, Product } from '../../types';
 import { orderService } from '../../services/orderService';
 import { productService } from '../../services/productService';
 import { reviewService } from '../../services/reviewService';
@@ -9,6 +10,89 @@ import { Icons } from '../../utilities/icons';
 import { formatCurrency, formatNumber } from '../../utilities/currency';
 import { useToast } from '../../context/ToastContext';
 import { isBackendConnected } from '../../services/backend';
+import { settingsService } from '../../services/settingsService';
+
+type SalesRange = '7d' | '30d' | '12m';
+type SalesPoint = { label: string; value: number };
+
+const startOfDay = (date: Date): Date => {
+  const result = new Date(date);
+  result.setHours(0, 0, 0, 0);
+  return result;
+};
+
+const getRangeStart = (range: SalesRange, now: Date): Date => {
+  if (range === '12m') return new Date(now.getFullYear(), now.getMonth() - 11, 1);
+  const start = startOfDay(now);
+  start.setDate(start.getDate() - (range === '7d' ? 6 : 29));
+  return start;
+};
+
+const getSalesPoints = (orders: Order[], range: SalesRange, locale: string, now: Date): SalesPoint[] => {
+  const totalForPeriod = (start: Date, end: Date) => orders.reduce((total, order) => {
+    const createdAt = new Date(order.createdAt);
+    if (
+      order.status !== 'Cancelled' &&
+      Number.isFinite(createdAt.getTime()) &&
+      createdAt >= start &&
+      createdAt < end
+    ) {
+      return total + order.total;
+    }
+    return total;
+  }, 0);
+
+  if (range === '12m') {
+    return Array.from({ length: 12 }, (_, index) => {
+      const start = new Date(now.getFullYear(), now.getMonth() - 11 + index, 1);
+      const end = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+      return {
+        label: start.toLocaleDateString(locale, { month: 'short' }),
+        value: totalForPeriod(start, end),
+      };
+    });
+  }
+
+  if (range === '7d') {
+    const today = startOfDay(now);
+    return Array.from({ length: 7 }, (_, index) => {
+      const start = new Date(today);
+      start.setDate(today.getDate() - 6 + index);
+      const end = new Date(start);
+      end.setDate(start.getDate() + 1);
+      return {
+        label: start.toLocaleDateString(locale, { weekday: 'short' }),
+        value: totalForPeriod(start, end),
+      };
+    });
+  }
+
+  const firstDay = getRangeStart('30d', now);
+  return Array.from({ length: 6 }, (_, index) => {
+    const start = new Date(firstDay);
+    start.setDate(firstDay.getDate() + index * 5);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 5);
+    return {
+      label: start.toLocaleDateString(locale, { month: 'short', day: 'numeric' }),
+      value: totalForPeriod(start, end),
+    };
+  });
+};
+
+const statusClass: Record<OrderStatus, string> = {
+  Pending: 'bg-amber-50 text-amber-700',
+  Confirmed: 'bg-blue-50 text-blue-700',
+  Shipped: 'bg-indigo-50 text-indigo-700',
+  Delivered: 'bg-emerald-50 text-emerald-700',
+  Cancelled: 'bg-rose-50 text-rose-700',
+};
+
+const csvCell = (value: string | number): string => {
+  const text = String(value);
+  const safeText = /^[\t\r\n ]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
+};
 
 export const AdminDashboardPage: React.FC = () => {
   const { language, t } = useLanguage();
@@ -17,7 +101,11 @@ export const AdminDashboardPage: React.FC = () => {
   const [reviews, setReviews] = useState(() => reviewService.getAllReviewsAdmin());
   const [serverStats, setServerStats] = useState<Record<string, unknown> | null>(null);
   const [serverStatsError, setServerStatsError] = useState('');
+  const [salesRange, setSalesRange] = useState<SalesRange>('12m');
   const { showToast } = useToast();
+  const locale = language === 'bn' ? 'bn-BD' : 'en-US';
+  const now = new Date();
+  const lowStockThreshold = settingsService.getSettings().lowStockThreshold;
 
   const refreshServerStats = async () => {
     try {
@@ -29,7 +117,6 @@ export const AdminDashboardPage: React.FC = () => {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Dashboard data could not be loaded from the backend.';
       setServerStatsError(message);
-      showToast(message, 'error');
     }
   };
 
@@ -56,472 +143,456 @@ export const AdminDashboardPage: React.FC = () => {
     };
   }, []);
 
-  // Metrics
-  const activeProducts = products.filter(p => p.status === 'Active');
-  const pendingOrders = orders.filter(o => o.status === 'Pending');
-  const deliveredOrders = orders.filter(o => o.status === 'Delivered');
-  const confirmedOrders = orders.filter(o => o.status === 'Confirmed');
-  const shippedOrders = orders.filter(o => o.status === 'Shipped');
-  const cancelledOrders = orders.filter(o => o.status === 'Cancelled');
-  const pendingReviews = reviews.filter(r => r.status === 'Pending');
-  const lowStockProducts = products.filter(p => p.stock <= 5);
   const serverNumber = (key: string, fallback: number): number => {
     const value = serverStats?.[key];
     return typeof value === 'number' ? value : fallback;
   };
-  const displayedProductCount = serverNumber('totalProducts', products.length);
+  const pendingOrders = orders.filter(order => order.status === 'Pending');
+  const pendingReviews = reviews.filter(review => review.status === 'Pending');
+  const lowStockProducts = products
+    .filter(product => product.stock > 0 && product.stock <= lowStockThreshold)
+    .sort((a, b) => a.stock - b.stock);
   const displayedCustomerCount = typeof serverStats?.totalCustomers === 'number'
     ? serverStats.totalCustomers
     : null;
   const displayedOrderCount = serverNumber('totalOrders', orders.length);
   const displayedPendingOrders = serverNumber('pendingOrders', pendingOrders.length);
-  const displayedDeliveredOrders = serverNumber('deliveredOrders', deliveredOrders.length);
-  const displayedLowStockProducts = serverNumber('lowStockProducts', lowStockProducts.length);
+  const displayedLowStockProducts = lowStockProducts.length;
 
-  const localRevenue = orders
-    .filter(o => o.status !== 'Cancelled')
-    .reduce((sum, o) => sum + o.total, 0);
-  const totalRevenue = serverNumber('totalRevenue', localRevenue);
+  const thirtyDayStart = getRangeStart('30d', now);
+  const previousPeriodStart = new Date(thirtyDayStart);
+  previousPeriodStart.setDate(previousPeriodStart.getDate() - 30);
+  const ordersInThirtyDays = orders.filter(order => {
+    const createdAt = new Date(order.createdAt);
+    return order.status !== 'Cancelled' && createdAt >= thirtyDayStart && createdAt <= now;
+  });
+  const revenueInThirtyDays = ordersInThirtyDays.reduce((total, order) => total + order.total, 0);
+  const previousPeriodRevenue = orders.reduce((total, order) => {
+    const createdAt = new Date(order.createdAt);
+    return order.status !== 'Cancelled' &&
+      createdAt >= previousPeriodStart &&
+      createdAt < thirtyDayStart
+      ? total + order.total
+      : total;
+  }, 0);
+  const revenueChange = previousPeriodRevenue > 0
+    ? Math.round(((revenueInThirtyDays - previousPeriodRevenue) / previousPeriodRevenue) * 100)
+    : null;
 
-  // Orders older than 24 hours (SRS FR-25)
-  const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
-  const ordersOlderThan24h = pendingOrders.filter(
-    o => new Date(o.createdAt).getTime() < oneDayAgo
+  const ordersOlderThan24h = pendingOrders.filter(order => {
+    const createdAt = new Date(order.createdAt).getTime();
+    return Number.isFinite(createdAt) && createdAt < now.getTime() - 24 * 60 * 60 * 1000;
+  });
+  const salesPoints = useMemo(
+    () => getSalesPoints(orders, salesRange, locale, now),
+    [orders, salesRange, locale]
   );
+  const maxSales = Math.max(...salesPoints.map(point => point.value), 0);
+  const selectedRangeStart = getRangeStart(salesRange, now);
+  const productById = new Map(products.map(product => [product.id, product]));
+  const categorySalesMap = new Map<string, number>();
+  orders.forEach(order => {
+    const createdAt = new Date(order.createdAt);
+    if (
+      order.status === 'Cancelled' ||
+      !Number.isFinite(createdAt.getTime()) ||
+      createdAt < selectedRangeStart ||
+      createdAt > now
+    ) return;
+    order.items.forEach(item => {
+      const category = productById.get(item.productId)?.categoryName || 'Other';
+      const lineTotal = Number.isFinite(item.lineTotal) ? item.lineTotal : item.unitPrice * item.quantity;
+      categorySalesMap.set(category, (categorySalesMap.get(category) || 0) + lineTotal);
+    });
+  });
+  const categorySales = [...categorySalesMap.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 4);
+  const categorySalesTotal = categorySales.reduce((total, item) => total + item.value, 0);
+  const topCategorySales = categorySales[0]?.value || 0;
+  const recentOrders = orders.slice(0, 5);
+  const rangeOptions: { value: SalesRange; label: string }[] = [
+    { value: '7d', label: '7D' },
+    { value: '30d', label: '30D' },
+    { value: '12m', label: '12M' },
+  ];
 
-  // Status breakdown calculations for the meaningful chart
-  const totalOrdersCount = orders.length || 1;
-  const statusStats = [
-    { label: 'Pending', count: pendingOrders.length, color: 'bg-amber-500', text: 'text-amber-600', pct: Math.round((pendingOrders.length / totalOrdersCount) * 100) },
-    { label: 'Confirmed', count: confirmedOrders.length, color: 'bg-blue-500', text: 'text-blue-600', pct: Math.round((confirmedOrders.length / totalOrdersCount) * 100) },
-    { label: 'Shipped', count: shippedOrders.length, color: 'bg-indigo-500', text: 'text-indigo-600', pct: Math.round((shippedOrders.length / totalOrdersCount) * 100) },
-    { label: 'Delivered', count: deliveredOrders.length, color: 'bg-emerald-500', text: 'text-emerald-600', pct: Math.round((deliveredOrders.length / totalOrdersCount) * 100) },
-    { label: 'Cancelled', count: cancelledOrders.length, color: 'bg-rose-500', text: 'text-rose-600', pct: Math.round((cancelledOrders.length / totalOrdersCount) * 100) },
+  const exportReport = () => {
+    const rows = [
+      ['Order', 'Customer', 'Area', 'Total', 'Payment', 'Status', 'Created at'],
+      ...orders.map(order => [
+        order.orderNumber,
+        order.customerName,
+        order.area,
+        order.total,
+        order.paymentMethod,
+        order.status,
+        order.createdAt,
+      ]),
+    ];
+    const csv = `\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}`;
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `quantumtech-dashboard-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+    showToast('Dashboard report exported.', 'success');
+  };
+
+  const dateLabel = now.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const metricCards = [
+    {
+      label: language === 'bn' ? 'রাজস্ব (৩০ দিন)' : 'Revenue (30 days)',
+      value: formatCurrency(revenueInThirtyDays, language),
+      note: revenueChange === null
+        ? `${formatNumber(ordersInThirtyDays.length, language)} ${language === 'bn' ? 'টি অর্ডার' : 'orders in period'}`
+        : `${revenueChange > 0 ? '+' : ''}${formatNumber(revenueChange, language)}% vs previous 30 days`,
+      icon: Icons.chart,
+      tone: 'blue',
+    },
+    {
+      label: t.admin.dashboard.totalOrders,
+      value: formatNumber(displayedOrderCount, language),
+      note: `${formatNumber(displayedPendingOrders, language)} ${language === 'bn' ? 'টি অপেক্ষমাণ' : 'pending orders'}`,
+      icon: Icons.order,
+      tone: 'blue',
+    },
+    {
+      label: language === 'bn' ? 'মোট গ্রাহক' : 'Customers',
+      value: displayedCustomerCount === null ? '—' : formatNumber(displayedCustomerCount, language),
+      note: displayedCustomerCount === null
+        ? (language === 'bn' ? 'লাইভ তথ্য পাওয়া যায়নি' : 'Live count unavailable')
+        : (language === 'bn' ? 'নিবন্ধিত গ্রাহক' : 'Registered customers'),
+      icon: Icons.user,
+      tone: 'blue',
+    },
+    {
+      label: t.admin.dashboard.lowStockItems,
+      value: formatNumber(displayedLowStockProducts, language),
+      note: `${formatNumber(lowStockProducts.filter(product => product.stock === 0).length, language)} ${language === 'bn' ? 'টি স্টক শেষ' : 'out of stock'}`,
+      icon: Icons.package,
+      tone: 'amber',
+    },
   ];
 
   return (
-    <div className="flex flex-col gap-6 sm:gap-8">
+    <div className="flex flex-col gap-4">
       {serverStatsError && (
-        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Dashboard metrics may be incomplete: {serverStatsError}
         </div>
       )}
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <span className="caption-4 font-semibold text-quantum uppercase tracking-wider block mb-1">
-            {language === 'bn' ? 'স্টোর ওভারভিউ ও নিয়ন্ত্রণ' : 'Store Overview & Control'}
-          </span>
-          <h1 className="heading-4 sm:heading-3 font-bold text-ink">{t.admin.dashboard.title}</h1>
-          <p className="caption-2 text-muted mt-0.5">
-            {t.admin.dashboard.subtitle}
+          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-[28px]">
+            {t.admin.dashboard.title}
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            {dateLabel} <span aria-hidden="true">·</span> {t.admin.dashboard.subtitle}
           </p>
         </div>
-
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={exportReport}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 text-sm font-semibold text-ink transition hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quantum"
+          >
+            <FontAwesomeIcon icon={Icons.download} className="h-3.5 w-3.5" />
+            {language === 'bn' ? 'রিপোর্ট এক্সপোর্ট' : 'Export report'}
+          </button>
           <Link
             to="/admin/products/new"
-            className="btn-base bg-quantum text-white hover:bg-quantum-hover button-md shadow-sm font-semibold whitespace-nowrap"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-quantum px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-quantum-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quantum focus-visible:ring-offset-2"
           >
             <FontAwesomeIcon icon={Icons.plus} className="h-3.5 w-3.5" />
-            <span>{t.admin.products.addProduct}</span>
+            {t.admin.products.addProduct}
           </Link>
         </div>
       </div>
 
-      {/* Orders Older Than 24h Alert Banner (SRS FR-25) */}
       {ordersOlderThan24h.length > 0 && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800/60 text-amber-950 dark:text-amber-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm animate-fadeIn">
-          <div className="flex items-start gap-3.5">
-            <div className="h-10 w-10 rounded-xl bg-amber-200 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300 flex items-center justify-center flex-shrink-0 mt-0.5">
-              <FontAwesomeIcon icon={Icons.warning} className="h-5 w-5" />
-            </div>
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <FontAwesomeIcon icon={Icons.warning} className="mt-0.5 h-4 w-4 text-amber-700" />
             <div>
-              <span className="title-3 font-bold block text-amber-900 dark:text-amber-200">
+              <p className="text-sm font-semibold">
                 {t.admin.dashboard.alertPending24h.replace('{{count}}', formatNumber(ordersOlderThan24h.length, language))}
-              </span>
-              <p className="caption-3 text-amber-800 dark:text-amber-300 mt-0.5 leading-relaxed">
-                {language === 'bn' 
-                  ? 'স্টোর পলিসি অনুযায়ী ২৪ ঘণ্টার মধ্যে অর্ডার নিশ্চিত করা আবশ্যক। নিচের অপেক্ষমাণ অর্ডারগুলো দ্রুত যাচাই করুন:'
-                  : 'Per store fulfillment policy, orders should be confirmed within 24 hours. The following order(s) require prompt call confirmation:'}
               </p>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {ordersOlderThan24h.map(o => (
-                  <span key={o.id} className="caption-4 px-2.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 font-mono font-bold border border-amber-300 dark:border-amber-700/50">
-                    {o.orderNumber} ({o.customerName})
-                  </span>
-                ))}
-              </div>
+              <p className="mt-0.5 text-xs text-amber-800">
+                {language === 'bn'
+                  ? 'অপেক্ষমাণ অর্ডারগুলো দ্রুত যাচাই করুন।'
+                  : 'Review pending orders that have been waiting longer than 24 hours.'}
+              </p>
             </div>
           </div>
-          <Link
-            to="/admin/orders"
-            className="btn-base bg-amber-600 text-white hover:bg-amber-700 button-sm font-semibold whitespace-nowrap shadow-xs"
-          >
-            <FontAwesomeIcon icon={Icons.phone} className="h-3 w-3" />
-            <span>{t.admin.dashboard.alertAction}</span>
+          <Link to="/admin/orders" className="text-sm font-semibold text-amber-800 hover:underline">
+            {t.admin.dashboard.alertAction}
           </Link>
         </div>
       )}
 
-      {/* 9 Primary Operational KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
-        {/* 1. Total Products */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.totalProducts}</span>
-            <div className="h-9 w-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.package} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-ink block">{formatNumber(displayedProductCount, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {formatNumber(activeProducts.length, language)} {t.admin.products.statusActive} • {formatNumber(products.length - activeProducts.length, language)} {t.admin.products.statusHidden}
-            </span>
-          </div>
-        </div>
-
-        {/* 2. Registered Customers */}
-        <Link
-          to="/admin/customers"
-          className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between hover:border-quantum/50 transition-colors"
-        >
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">
-              {t.admin.nav.customers}
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.user} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-ink block">
-              {displayedCustomerCount === null ? '—' : formatNumber(displayedCustomerCount, language)}
-            </span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? 'নিবন্ধিত গ্রাহক অ্যাকাউন্ট' : 'Registered customer accounts'}
-            </span>
-          </div>
-        </Link>
-
-        {/* 3. Total Orders */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.totalOrders}</span>
-            <div className="h-9 w-9 rounded-xl bg-quantum-soft text-quantum flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.order} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-ink block">{formatNumber(displayedOrderCount, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {formatCurrency(totalRevenue, language)}
-            </span>
-          </div>
-        </div>
-
-        {/* 4. Pending Orders */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.pendingOrders}</span>
-            <div className="h-9 w-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.clock} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-amber-600 block">{formatNumber(displayedPendingOrders, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? 'কল করে কনফার্ম করা প্রয়োজন' : 'Awaiting customer phone call'}
-            </span>
-          </div>
-        </div>
-
-        {/* 5. Delivered Orders */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.deliveredOrders}</span>
-            <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.circleCheck} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-emerald-600 block">{formatNumber(displayedDeliveredOrders, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? 'সফলভাবে ডেলিভারিকৃত পার্সেল' : 'Successfully fulfilled parcels'}
-            </span>
-          </div>
-        </div>
-
-        {/* 6. Low-Stock Products (<= 5 units) */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.lowStockItems}</span>
-            <div className="h-9 w-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.warning} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-rose-600 block">{formatNumber(displayedLowStockProducts, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? '৫ টি বা তার কম অবশিষ্ট' : '5 units or fewer remaining'}
-            </span>
-          </div>
-        </div>
-
-        {/* 7. Pending Reviews */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.pendingReviews}</span>
-            <div className="h-9 w-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.reviews} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-4 sm:heading-3 font-bold text-purple-600 block">{formatNumber(pendingReviews.length, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? 'মডারেশন প্রয়োজন' : 'Needs admin moderation'}
-            </span>
-          </div>
-        </div>
-
-        {/* 8. Orders Over 24h Count */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">
-              {language === 'bn' ? '২৪ ঘণ্টার বেশি' : 'Orders > 24h'}
-            </span>
-            <div className="h-9 w-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.clock} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className={`heading-4 sm:heading-3 font-bold block ${ordersOlderThan24h.length > 0 ? 'text-amber-700' : 'text-slate-700'}`}>
-              {formatNumber(ordersOlderThan24h.length, language)}
-            </span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? 'জরুরি অগ্রাধিকার' : 'Priority follow-up'}
-            </span>
-          </div>
-        </div>
-
-        {/* 9. Total Revenue */}
-        <div className="p-4 sm:p-5 rounded-2xl bg-surface border border-border shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="caption-4 font-semibold uppercase text-muted tracking-wider">{t.admin.dashboard.totalRevenue}</span>
-            <div className="h-9 w-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
-              <FontAwesomeIcon icon={Icons.wallet} className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <span className="heading-5 sm:heading-4 font-bold text-ink block truncate">{formatCurrency(totalRevenue, language)}</span>
-            <span className="caption-5 text-muted block mt-0.5">
-              {language === 'bn' ? 'সম্পন্ন ও প্রক্রিয়াধীন' : 'Delivered & active'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Meaningful Visual: Order Status Distribution & Low-Stock Alerts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Order Status Distribution Chart (7 cols) */}
-        <div className="lg:col-span-7 bg-surface rounded-2xl border border-border p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="title-2 font-bold text-ink">{t.admin.dashboard.pipelineTitle}</h2>
-              <span className="caption-4 text-muted">
-                {formatNumber(orders.length, language)} {language === 'bn' ? 'মোট অর্ডার' : 'total orders'}
+      <section aria-label="Store metrics" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {metricCards.map(card => (
+          <article key={card.label} className="rounded-2xl border border-border bg-surface p-4 shadow-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-muted">{card.label}</p>
+                <p className="mt-3 truncate text-2xl font-bold tracking-tight text-ink">{card.value}</p>
+              </div>
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                card.tone === 'amber' ? 'bg-amber-50 text-amber-600' : 'bg-blue-50 text-blue-600'
+              }`}>
+                <FontAwesomeIcon icon={card.icon} className="h-4 w-4" />
               </span>
             </div>
-            <p className="caption-3 text-muted mb-6">
-              {language === 'bn' 
-                ? 'অর্ডারের ৪টি প্রধান জীবনচক্র পর্যায়ের বন্টন'
-                : 'Distribution of customer orders across the four lifecycle stages'}
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
+              {card.tone === 'amber' && lowStockProducts.length > 0
+                ? <FontAwesomeIcon icon={Icons.warning} className="h-3 w-3 text-amber-600" />
+                : null}
+              <span>{card.note}</span>
             </p>
+          </article>
+        ))}
+      </section>
 
-            {/* Visual Multi-Segment Progress Bar */}
-            <div className="h-4 w-full bg-slate-100 rounded-full overflow-hidden flex mb-6">
-              {statusStats.map(stat => stat.count > 0 && (
-                <div
-                  key={stat.label}
-                  className={`${stat.color} h-full transition-all duration-500`}
-                  style={{ width: `${(stat.count / totalOrdersCount) * 100}%` }}
-                  title={`${stat.label}: ${stat.count} orders (${stat.pct}%)`}
-                />
-              ))}
+      <section className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
+        <article className="min-w-0 rounded-2xl border border-border bg-surface p-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-ink">
+                {language === 'bn' ? 'বিক্রয় সারসংক্ষেপ' : 'Sales overview'}
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                {language === 'bn' ? 'অর্ডার থেকে গণনা করা হয়েছে' : 'Revenue from available non-cancelled orders'}
+              </p>
             </div>
-
-            {/* Legend & Breakdown */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {statusStats.map(stat => (
-                <div key={stat.label} className="p-3 rounded-xl bg-surface-alt border border-border/80 flex flex-col">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className={`h-2.5 w-2.5 rounded-full ${stat.color}`} />
-                    <span className="caption-4 font-semibold text-slate-600">{stat.label}</span>
-                  </div>
-                  <div className="flex items-baseline justify-between mt-auto">
-                    <span className="title-2 font-bold text-ink">{formatNumber(stat.count, language)}</span>
-                    <span className={`caption-5 font-semibold ${stat.text}`}>{formatNumber(stat.pct, language)}%</span>
-                  </div>
-                </div>
+            <div role="group" aria-label="Sales chart date range" className="flex rounded-lg border border-border bg-surface-alt p-1">
+              {rangeOptions.map(option => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={salesRange === option.value}
+                  onClick={() => setSalesRange(option.value)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                    salesRange === option.value
+                      ? 'bg-surface text-ink shadow-xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {option.label}
+                </button>
               ))}
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-border flex items-center justify-between text-xs">
-            <span className="text-muted">
-              {language === 'bn' ? 'স্ট্যান্ডার্ড ডেলিভারি সময়: ২৪-৪৮ ঘণ্টা' : 'Standard dispatch SLA: 24-48 hours'}
-            </span>
-            <Link to="/admin/orders" className="text-quantum font-semibold hover:underline">
-              {language === 'bn' ? 'অর্ডার পরিচালনা →' : 'Manage Orders →'}
+          <div
+            role="img"
+            aria-label={`${language === 'bn' ? 'বিক্রয়' : 'Sales'}: ${salesPoints.map(point => `${point.label} ${formatCurrency(point.value, language)}`).join(', ')}`}
+            className="relative mt-4 h-36"
+          >
+            <div aria-hidden="true" className="absolute inset-0 flex flex-col justify-between pb-7">
+              <span className="border-t border-dashed border-border" />
+              <span className="border-t border-dashed border-border" />
+              <span className="border-t border-dashed border-border" />
+              <span className="border-t border-border" />
+            </div>
+            <div className="relative flex h-full items-end gap-2 sm:gap-3">
+              {salesPoints.map((point, index) => {
+                const barHeight = maxSales > 0 ? Math.max(4, (point.value / maxSales) * 100) : 0;
+                return (
+                  <div key={`${point.label}-${index}`} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
+                    <div className="flex w-full flex-1 items-end">
+                      <div
+                        title={`${point.label}: ${formatCurrency(point.value, language)}`}
+                        className={`w-full rounded-t-md transition-[height] duration-300 ${
+                          index === salesPoints.length - 1 ? 'bg-blue-600' : 'bg-blue-100'
+                        }`}
+                        style={{ height: `${barHeight}%` }}
+                      />
+                    </div>
+                    <span className="w-full truncate text-center text-[10px] text-muted">{point.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </article>
+
+        <article className="rounded-2xl border border-border bg-surface p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-ink">
+                {language === 'bn' ? 'ক্যাটাগরি অনুযায়ী বিক্রয়' : 'Sales by category'}
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                {language === 'bn' ? 'নির্বাচিত সময়সীমা' : `Selected period · ${salesRange.toUpperCase()}`}
+              </p>
+            </div>
+            <FontAwesomeIcon icon={Icons.category} className="h-4 w-4 text-blue-600" />
+          </div>
+
+          {categorySales.length === 0 ? (
+            <p className="mt-6 rounded-xl bg-surface-alt px-3 py-5 text-center text-sm text-muted">
+              {language === 'bn' ? 'এই সময়সীমায় কোনো বিক্রয়ের তথ্য নেই।' : 'No sales recorded in this period.'}
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {categorySales.map(category => {
+                const percentage = categorySalesTotal > 0
+                  ? Math.round((category.value / categorySalesTotal) * 100)
+                  : 0;
+                const barWidth = topCategorySales > 0 ? (category.value / topCategorySales) * 100 : 0;
+                return (
+                  <div key={category.name}>
+                    <div className="mb-1.5 flex items-center justify-between gap-3 text-xs">
+                      <span className="truncate font-medium text-ink">{category.name}</span>
+                      <span className="shrink-0 font-semibold text-muted">
+                        {formatNumber(percentage, language)}%
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-blue-600 transition-[width] duration-300"
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </article>
+      </section>
+
+      <section className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]">
+        <article className="min-w-0 rounded-2xl border border-border bg-surface shadow-xs">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <div>
+              <h2 className="text-base font-bold text-ink">{t.admin.dashboard.recentOrdersTitle}</h2>
+              <p className="mt-1 text-xs text-muted">
+                {language === 'bn' ? 'সাম্প্রতিক অর্ডার' : 'Latest customer orders'}
+              </p>
+            </div>
+            <Link to="/admin/orders" className="shrink-0 text-xs font-semibold text-blue-600 hover:underline">
+              {t.admin.dashboard.viewAllOrders}
             </Link>
           </div>
-        </div>
 
-        {/* Low-Stock Critical Watchlist (5 cols) */}
-        <div className="lg:col-span-5 bg-surface rounded-2xl border border-border p-6 shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="title-2 font-bold text-ink flex items-center gap-2">
-              <FontAwesomeIcon icon={Icons.warning} className="h-4 w-4 text-rose-500" />
-              <span>{t.admin.dashboard.lowStockTitle}</span>
-            </h2>
-            <Link to="/admin/products" className="caption-4 text-quantum hover:underline font-semibold">
+          {recentOrders.length === 0 ? (
+            <div className="px-5 py-10 text-center text-sm text-muted">
+              {language === 'bn' ? 'এখনও কোনো অর্ডার নেই।' : 'No orders are available yet.'}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[620px] text-left text-xs">
+                <thead className="bg-surface-alt text-[10px] font-semibold uppercase tracking-wide text-muted">
+                  <tr>
+                    <th className="px-4 py-2.5">{t.admin.orders.colOrderNum}</th>
+                    <th className="px-4 py-2.5">{t.admin.orders.colCustomer}</th>
+                    <th className="px-4 py-2.5">{t.admin.orders.colTotal}</th>
+                    <th className="px-4 py-2.5">{t.admin.orders.colPayment}</th>
+                    <th className="px-4 py-2.5">{t.admin.orders.colOrderStatus}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {recentOrders.map(order => (
+                    <tr key={order.id} className="transition-colors hover:bg-surface-alt/60">
+                      <td className="whitespace-nowrap px-4 py-2">
+                        <Link to={`/admin/orders/${order.id}`} className="font-semibold text-blue-600 hover:underline">
+                          {order.orderNumber}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-2">
+                        <span className="block max-w-[150px] truncate font-medium text-ink">{order.customerName}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 font-semibold text-ink">
+                        {formatCurrency(order.total, language)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 text-muted">{order.paymentMethod}</td>
+                      <td className="whitespace-nowrap px-4 py-2">
+                        <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusClass[order.status]}`}>
+                          {order.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </article>
+
+        <article className="rounded-2xl border border-border bg-surface p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-ink">
+                {language === 'bn' ? 'কম স্টকের সতর্কতা' : 'Low stock alerts'}
+              </h2>
+              <p className="mt-1 text-xs text-muted">
+                {language === 'bn' ? '৫ বা তার কম অবশিষ্ট' : '5 or fewer units remaining'}
+              </p>
+            </div>
+            <Link to="/admin/products" className="text-xs font-semibold text-blue-600 hover:underline">
               {t.catalog.viewAll}
             </Link>
           </div>
-          <p className="caption-3 text-muted mb-4">
-            {language === 'bn' ? 'ইনভেন্টরিতে ৫ বা তার কম পণ্য অবশিষ্ট রয়েছে' : 'Products with 5 or fewer items remaining in inventory'}
-          </p>
 
           {lowStockProducts.length === 0 ? (
-            <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-muted">
-              <FontAwesomeIcon icon={Icons.circleCheck} className="h-6 w-6 text-emerald-500 mb-2" />
-              <p className="font-semibold text-slate-700">Healthy Stock Levels</p>
-              <p className="caption-4 mt-0.5">All products currently have more than 5 units available.</p>
+            <div className="mt-5 rounded-xl bg-emerald-50 px-3 py-5 text-center text-sm text-emerald-700">
+              <FontAwesomeIcon icon={Icons.circleCheck} className="mb-2 h-5 w-5" />
+              <p className="font-semibold">{language === 'bn' ? 'স্টক পর্যাপ্ত' : 'Healthy stock levels'}</p>
             </div>
           ) : (
-            <div className="flex flex-col divide-y divide-border max-h-[300px] overflow-y-auto pr-1">
-              {lowStockProducts.map(p => (
-                <div key={p.id} className="py-2.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={p.images[0] || 'https://images.unsplash.com/photo-1583863788434-e58a36330cf0?auto=format&fit=crop&w=200&q=80'}
-                      alt={p.name}
-                      className="h-10 w-10 rounded-lg object-cover border border-border flex-shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <span className="caption-2 font-semibold text-ink block truncate">{p.name}</span>
-                      <span className="caption-5 text-muted">{p.categoryName}</span>
-                    </div>
+            <div className="mt-2 divide-y divide-border">
+              {lowStockProducts.slice(0, 5).map((product: Product) => (
+                <div key={product.id} className="flex items-center gap-3 py-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-surface-alt text-muted">
+                    <FontAwesomeIcon icon={Icons.package} className="h-4 w-4" />
                   </div>
-
-                  <div className="flex items-center gap-2.5 flex-shrink-0">
-                    <span className={`caption-4 px-2 py-0.5 rounded-full font-bold ${
-                      p.stock === 0
-                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                        : 'bg-amber-100 text-amber-800 border border-amber-300'
-                    }`}>
-                      {p.stock === 0 ? 'Out of Stock' : `${p.stock} left`}
-                    </span>
-                    <Link
-                      to={`/admin/products/${p.id}/edit`}
-                      className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-xsm"
-                      title="Update stock"
-                    >
-                      Restock
-                    </Link>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-ink">{product.name}</p>
+                    <p className="truncate text-[10px] text-muted">{product.categoryName}</p>
                   </div>
+                  <Link
+                    to={`/admin/products/${product.id}/edit`}
+                    className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${
+                      product.stock === 0 ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'
+                    }`}
+                    aria-label={`${product.stock === 0 ? 'Out of stock' : `${product.stock} left`}: restock ${product.name}`}
+                  >
+                    {product.stock === 0
+                      ? (language === 'bn' ? 'স্টক শেষ' : 'Out')
+                      : `${formatNumber(product.stock, language)} ${language === 'bn' ? 'টি বাকি' : 'left'}`}
+                  </Link>
                 </div>
               ))}
             </div>
           )}
-        </div>
-      </div>
 
-      {/* Recent Orders Section */}
-      <div className="bg-surface rounded-2xl border border-border p-6 shadow-xs">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="title-1 font-bold text-ink">{t.admin.dashboard.recentOrdersTitle}</h2>
-            <p className="caption-3 text-muted">
-              {language === 'bn' ? 'সারাদেশের সাম্প্রতিক ক্রেতাদের ক্রয়াদেশ' : 'Latest customer purchases across Bangladesh'}
-            </p>
-          </div>
-          <Link
-            to="/admin/orders"
-            className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-sm font-semibold"
-          >
-            <span>{t.admin.dashboard.viewAllOrders}</span>
-            <FontAwesomeIcon icon={Icons.arrowRight} className="h-3 w-3" />
-          </Link>
-        </div>
+          {pendingReviews.length > 0 && (
+            <Link
+              to="/admin/reviews"
+              className="mt-3 flex items-center justify-between rounded-lg bg-surface-alt px-3 py-2 text-xs font-medium text-ink hover:bg-slate-100"
+            >
+              <span>{language === 'bn' ? 'পর্যালোচনা অপেক্ষমাণ' : 'Reviews awaiting moderation'}</span>
+              <span className="rounded-full bg-blue-100 px-2 py-0.5 font-semibold text-blue-700">
+                {formatNumber(pendingReviews.length, language)}
+              </span>
+            </Link>
+          )}
+        </article>
+      </section>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-border caption-3 font-semibold text-muted uppercase tracking-wider">
-                <th className="pb-3 px-3">{t.admin.orders.colOrderNum}</th>
-                <th className="pb-3 px-3">{t.admin.orders.colCustomer}</th>
-                <th className="pb-3 px-3">{language === 'bn' ? 'এলাকা' : 'Area'}</th>
-                <th className="pb-3 px-3">{t.admin.orders.colTotal}</th>
-                <th className="pb-3 px-3">{t.admin.orders.colPayment}</th>
-                <th className="pb-3 px-3">{t.admin.orders.colOrderStatus}</th>
-                <th className="pb-3 px-3 text-right">{t.admin.orders.colAction}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {orders.slice(0, 5).map((order) => (
-                <tr key={order.id} className="hover:bg-surface-alt/70 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-quantum whitespace-nowrap">
-                    {order.orderNumber}
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="font-semibold text-ink block">{order.customerName}</span>
-                    <span className="caption-5 text-muted">{order.phone}</span>
-                  </td>
-                  <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                    {order.area}
-                  </td>
-                  <td className="py-3 px-3 font-bold text-ink whitespace-nowrap">
-                    {formatCurrency(order.total, language)}
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <span className="caption-3 font-medium text-ink block">{order.paymentMethod}</span>
-                    <span className={`caption-5 font-semibold ${
-                      order.paymentStatus === 'Verified' ? 'text-success' : 'text-amber-600'
-                    }`}>
-                      {order.paymentStatus}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    <span className={`caption-4 px-2.5 py-0.5 rounded-full font-bold ${
-                      order.status === 'Cancelled'
-                        ? 'bg-rose-100 text-rose-800'
-                        : order.status === 'Delivered'
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : order.status === 'Shipped'
-                        ? 'bg-indigo-100 text-indigo-800'
-                        : order.status === 'Confirmed'
-                        ? 'bg-blue-100 text-blue-800'
-                        : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {order.status}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right whitespace-nowrap">
-                    <Link
-                      to="/admin/orders"
-                      className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-xsm font-medium"
-                    >
-                      Manage
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
     </div>
   );
 };

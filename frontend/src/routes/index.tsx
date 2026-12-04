@@ -28,11 +28,15 @@ import { AdminProductFormPage } from '../pages/admin/AdminProductFormPage';
 import { AdminCategoriesPage } from '../pages/admin/AdminCategoriesPage';
 import { AdminReviewsPage } from '../pages/admin/AdminReviewsPage';
 import { AdminCampaignsPage } from '../pages/admin/AdminCampaignsPage';
+import { AdminPromotionsPage } from '../pages/admin/AdminPromotionsPage';
 import { AdminPopupsPage } from '../pages/admin/AdminPopupsPage';
 import { AdminDiscountsPage } from '../pages/admin/AdminDiscountsPage';
 import { AdminCouponsPage } from '../pages/admin/AdminCouponsPage';
 import { AdminCampaignAnalyticsPage } from '../pages/admin/AdminCampaignAnalyticsPage';
 import { AdminSettingsPage } from '../pages/admin/AdminSettingsPage';
+import { AdminDeliveryPaymentsPage } from '../pages/admin/AdminDeliveryPaymentsPage';
+import { AdminLoginPage, AdminPasswordResetPage } from '../pages/admin/AdminLoginPage';
+import { AdminEmailVerificationPage } from '../pages/admin/AdminEmailVerificationPage';
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -60,7 +64,9 @@ export const AppRoutes: React.FC = () => {
         <Route path="/policies/:section" element={<PoliciesPage />} />
       </Route>
 
-      <Route path="/admin/login" element={<Navigate to="/account" replace />} />
+      <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route path="/admin/verify-email" element={<AdminEmailVerificationPage />} />
+      <Route path="/reset-password" element={<AdminPasswordResetPage />} />
 
       {/* Protected Admin Portal Routes */}
       <Route path="/admin" element={<AdminLayout />}>
@@ -74,11 +80,13 @@ export const AppRoutes: React.FC = () => {
         <Route path="products/:id/edit" element={<AdminProductFormPage isEdit={true} />} />
         <Route path="categories" element={<AdminCategoriesPage />} />
         <Route path="reviews" element={<AdminReviewsPage />} />
+        <Route path="promotions" element={<AdminPromotionsPage />} />
         <Route path="campaigns" element={<AdminCampaignsPage />} />
         <Route path="popups" element={<AdminPopupsPage />} />
         <Route path="discounts" element={<AdminDiscountsPage />} />
         <Route path="coupons" element={<AdminCouponsPage />} />
         <Route path="campaign-analytics" element={<AdminCampaignAnalyticsPage />} />
+        <Route path="delivery-payments" element={<AdminDeliveryPaymentsPage />} />
         <Route path="settings" element={<AdminSettingsPage />} />
       </Route>
 

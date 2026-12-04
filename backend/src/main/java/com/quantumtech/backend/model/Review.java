@@ -33,6 +33,10 @@ public class Review {
     private Instant updatedAt;
     private String moderatedBy;
     private Instant moderatedAt;
+    private boolean reported;
+    private String adminReply;
+    private String repliedBy;
+    private Instant repliedAt;
 
     @JsonProperty("isVerifiedPurchase")
     public boolean isVerifiedPurchase() {

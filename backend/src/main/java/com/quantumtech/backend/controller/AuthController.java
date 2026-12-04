@@ -5,6 +5,8 @@ import com.quantumtech.backend.dto.CustomerAuthResponse;
 import com.quantumtech.backend.dto.CustomerLoginRequest;
 import com.quantumtech.backend.dto.CustomerRegistrationRequest;
 import com.quantumtech.backend.dto.CustomerResetOtpResponse;
+import com.quantumtech.backend.dto.AdminLoginCodeRequest;
+import com.quantumtech.backend.dto.VerifyAdminEmailChangeRequest;
 import com.quantumtech.backend.dto.LoginRequest;
 import com.quantumtech.backend.dto.LoginResponse;
 import com.quantumtech.backend.dto.ResetPasswordRequest;
@@ -16,6 +18,7 @@ import com.quantumtech.backend.service.UniversalAuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Map;
 
@@ -66,13 +69,28 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request);
+    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        return authService.login(request, httpRequest.getHeader("User-Agent"), httpRequest.getRemoteAddr());
+    }
+
+    @PostMapping("/verify-admin-login-code")
+    public LoginResponse verifyAdminLoginCode(@Valid @RequestBody AdminLoginCodeRequest request,
+                                              HttpServletRequest httpRequest) {
+        return authService.verifyLoginCode(request,
+                httpRequest.getHeader("User-Agent"), httpRequest.getRemoteAddr());
+    }
+
+    @PostMapping("/verify-email-change")
+    public ResponseEntity<Map<String, String>> verifyAdminEmailChange(
+            @Valid @RequestBody VerifyAdminEmailChangeRequest request) {
+        authService.verifyEmailChange(request.token());
+        return ResponseEntity.ok(Map.of("message", "Administrator email verified. Please sign in again."));
     }
 
     @PostMapping("/universal-login")
-    public UniversalLoginResponse universalLogin(@Valid @RequestBody LoginRequest request) {
-        return universalAuthService.login(request);
+    public UniversalLoginResponse universalLogin(@Valid @RequestBody LoginRequest request,
+                                                 HttpServletRequest httpRequest) {
+        return universalAuthService.login(request, httpRequest.getHeader("User-Agent"), httpRequest.getRemoteAddr());
     }
 
     @PostMapping("/forgot-password")

@@ -42,6 +42,7 @@ public class PromotionalPopup {
     private List<String> excludedPages = new ArrayList<>();
     private boolean showOnDesktop = true;
     private boolean showOnMobile = true;
+    private boolean showDontShowAgain;
     private boolean showForNewVisitors = true;
     private boolean showForReturningVisitors = true;
     private Instant startDate;

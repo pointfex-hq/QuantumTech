@@ -86,9 +86,20 @@ export const TrackOrderPage: React.FC = () => {
         }
       }
     };
+    const refreshTrackedOrder = () => {
+      if (!trackedOrder) return;
+      void orderService.trackOrderLive(trackedOrder.orderNumber, trackedOrder.phone).then((result) => {
+        if (result.success && result.order) setTrackedOrder(result.order);
+        else if (result.error) showToast(result.error, 'error');
+      });
+    };
     window.addEventListener('quantum_orders_updated', handleOrderSync);
-    return () => window.removeEventListener('quantum_orders_updated', handleOrderSync);
-  }, [trackedOrder]);
+    window.addEventListener('quantum_backend_sync_updated', refreshTrackedOrder);
+    return () => {
+      window.removeEventListener('quantum_orders_updated', handleOrderSync);
+      window.removeEventListener('quantum_backend_sync_updated', refreshTrackedOrder);
+    };
+  }, [trackedOrder, showToast]);
 
   // Auto-search if order param exists in URL
   useEffect(() => {

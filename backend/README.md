@@ -47,7 +47,7 @@ the MongoDB Atlas SRV connection string for deployment. `.env.example` contains 
 replace it with your Atlas URI locally, and keep real credentials out of Git:
 
 ```properties
-MONGODB_URI=
+MONGODB_URI=mongodb+srv://USERNAME:PASSWORD@CLUSTER.mongodb.net/qtechdb
 MONGODB_DATABASE=qtechdb
 ```
 Generate a unique JWT signing secret of at least 32 bytes (for example, with
@@ -103,7 +103,7 @@ Login body:
 Login response:
 
 ```json
-{"token":"JWT","email":"<ADMIN_EMAIL>","name":"QuantumTech Admin","role":"Owner"}
+{"token":"JWT","email":"admin@quantumtech.com","name":"QuantumTech Admin","role":"Owner"}
 ```
 
 The storefront's **Login / My Account** form uses `/api/auth/universal-login` with the same request
@@ -144,7 +144,24 @@ Variants are nested under `variants`. Parent stock is recalculated from variant 
 | PUT | `/api/admin/categories/reorder` | Admin |
 | DELETE | `/api/admin/categories/{id}` | Admin |
 
-Deleting a category with non-deleted products returns `409 Conflict`.
+Categories may include `parentId`, `description`, `image`, and `tags` for storefront navigation
+and filtering. Deleting a category with non-deleted products or child categories returns
+`409 Conflict`.
+
+### Brands
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/api/brands` | Public visible brands |
+| GET | `/api/admin/brands` | Admin |
+| POST | `/api/admin/brands` | Admin |
+| PUT | `/api/admin/brands/{id}` | Admin |
+| DELETE | `/api/admin/brands/{id}` | Admin |
+
+Brand records contain `name`, `slug`, optional `logo`, `visible`, `sortOrder`, and a computed
+`productCount`. Existing product brands are discovered from their Brand/Manufacturer
+specifications. Renaming a brand updates matching product specifications; deleting a brand with
+assigned products returns `409 Conflict`.
 
 ### Orders
 
@@ -158,8 +175,12 @@ Deleting a category with non-deleted products returns `409 Conflict`.
 | GET | `/api/admin/orders` | Admin |
 | GET | `/api/admin/orders/{id}` | Admin |
 | PATCH | `/api/admin/orders/{id}/status` | Admin |
+| PATCH | `/api/admin/orders/{id}/delivery` | Admin |
+| PATCH | `/api/admin/orders/{id}/internal-note` | Admin |
 | PATCH | `/api/admin/orders/{id}/payment` | Admin |
 | GET | `/api/admin/dashboard` | Admin |
+
+Delivery updates accept `courier` (up to 80 characters) and `trackingNumber` (up to 120 characters). Internal notes accept `internalNote` (up to 2,000 characters) and are only returned by admin order endpoints; public order tracking does not include them.
 
 Checkout body:
 
@@ -215,10 +236,13 @@ Payment verification:
 | POST | `/api/reviews` | Public |
 | GET | `/api/admin/reviews` | Admin |
 | PATCH | `/api/admin/reviews/{id}` | Admin |
+| PATCH | `/api/admin/reviews/{id}/reply` | Admin |
 | DELETE | `/api/admin/reviews/{id}` | Admin |
 
-New reviews are always `Pending`. Approving/rejecting recalculates the product rating.
-Customer email is stored privately and excluded from JSON responses.
+New reviews require approval by default. Admin settings can disable approval, require a
+verified order, or enable owner email alerts. Approving/rejecting recalculates the product
+rating. Admin replies are included in public responses for approved reviews. Customer email is
+stored privately and excluded from JSON responses.
 
 ### Settings and uploads
 
@@ -236,7 +260,9 @@ Upload response:
 
 Settings also persist the bilingual hero customization fields used by `frontendV2`, including
 `heroBadgeText`, `heroTitleLine1`, `heroSubtitle`, `heroBannerImage`, both CTA text/link pairs,
-and the rating label/text fields.
+and the rating label/text fields. Delivery settings include zone delivery estimates, optional
+free delivery minimums, and checkout availability for Cash on Delivery, bKash, and Nagad.
+Free-delivery thresholds are applied by the server-side cart quote and checkout pricing.
 
 ### Campaigns, promotions, coupons, and analytics
 
@@ -260,6 +286,8 @@ and the rating label/text fields.
 | GET/DELETE | `/api/admin/campaign-analytics/events` | Admin |
 
 Promotion payloads use the matching interfaces in `frontendV2/src/types/promotions.ts`.
+Pop-ups may enable the `showDontShowAgain` option; if a visitor selects it when dismissing,
+the pop-up is suppressed for that visitor on future visits.
 Checkout recalculates product discounts and coupon eligibility from stored product, discount,
 and coupon data; client-provided item prices and coupon discount amounts are not trusted.
 

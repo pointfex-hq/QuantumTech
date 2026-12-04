@@ -18,6 +18,7 @@ public class Product {
     private String name;
     private String nameBn;
     private String slug;
+    private String sku;
     private String categoryId;
     private String categoryName;
     private String categoryNameBn;

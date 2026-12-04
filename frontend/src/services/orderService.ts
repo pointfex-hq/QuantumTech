@@ -2,7 +2,15 @@ import { Order, OrderStatus, PaymentStatus, OrderItem, Language } from '../types
 import { getItem, setItem, STORAGE_KEYS } from '../utilities/storage';
 import { isSeedCatalogProductId, productService } from './productService';
 import { promotionService } from './promotionService';
-import { api, connectBackend, isBackendConnected, mapPublicOrder, rememberOrder, refreshPublicCatalog } from './backend';
+import {
+  api,
+  connectBackend,
+  isBackendConnected,
+  mapPublicOrder,
+  rememberOrder,
+  refreshPublicCatalog,
+  reportBackendError,
+} from './backend';
 
 const legacyDemoOrderIds = new Set(['ord-01', 'ord-02']);
 
@@ -111,7 +119,7 @@ export const orderService = {
     });
     const order = mapPublicOrder(raw, orderData.language);
     rememberOrder(order);
-    await refreshPublicCatalog().catch(() => undefined);
+    await refreshPublicCatalog().catch(reportBackendError);
     return order;
   },
 
@@ -146,10 +154,49 @@ export const orderService = {
         body: JSON.stringify({ status: toStatus, note, reason }),
       });
       rememberOrder(order);
-      await refreshPublicCatalog().catch(() => undefined);
+      await refreshPublicCatalog().catch(reportBackendError);
       return { success: true, order };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Failed to update order status.' };
+    }
+  },
+
+  async updateOrderDeliveryLive(
+    orderId: string,
+    courier: string,
+    trackingNumber: string
+  ): Promise<{ success: boolean; error?: string; order?: Order }> {
+    if (!isBackendConnected() && !(await connectBackend())) {
+      return { success: false, error: 'Delivery details are unavailable because the backend is not connected.' };
+    }
+    try {
+      const order = await api<Order>(`/api/admin/orders/${orderId}/delivery`, {
+        method: 'PATCH',
+        body: JSON.stringify({ courier, trackingNumber }),
+      });
+      rememberOrder(order);
+      return { success: true, order };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Failed to update delivery details.' };
+    }
+  },
+
+  async updateOrderInternalNoteLive(
+    orderId: string,
+    internalNote: string
+  ): Promise<{ success: boolean; error?: string; order?: Order }> {
+    if (!isBackendConnected() && !(await connectBackend())) {
+      return { success: false, error: 'Internal notes are unavailable because the backend is not connected.' };
+    }
+    try {
+      const order = await api<Order>(`/api/admin/orders/${orderId}/internal-note`, {
+        method: 'PATCH',
+        body: JSON.stringify({ internalNote }),
+      });
+      rememberOrder(order);
+      return { success: true, order };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : 'Failed to save internal note.' };
     }
   },
 
@@ -358,6 +405,7 @@ export const orderService = {
     // Track analytics event
     promotionService.trackEvent('order_completed', {
       revenue: newOrder.total,
+      couponCode: newOrder.couponCode,
       pageUrl: '/checkout',
     });
 

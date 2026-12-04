@@ -1,14 +1,19 @@
 package com.quantumtech.backend.controller;
 
 import com.quantumtech.backend.dto.CreateOrderRequest;
+import com.quantumtech.backend.dto.OrderDeliveryRequest;
+import com.quantumtech.backend.dto.OrderInternalNoteRequest;
 import com.quantumtech.backend.dto.OrderPublicResponse;
 import com.quantumtech.backend.dto.OrderStatusRequest;
 import com.quantumtech.backend.dto.PaymentStatusRequest;
 import com.quantumtech.backend.model.Order;
+import com.quantumtech.backend.model.StoreSettings;
+import com.quantumtech.backend.exception.ApiException;
 import com.quantumtech.backend.service.AdminCustomerService;
 import com.quantumtech.backend.service.CustomerAccountService;
 import com.quantumtech.backend.service.OrderService;
 import com.quantumtech.backend.service.PaymentService;
+import com.quantumtech.backend.repository.SettingsRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -27,13 +32,16 @@ public class OrderController {
     private final PaymentService payments;
     private final CustomerAccountService customerAccounts;
     private final AdminCustomerService adminCustomers;
+    private final SettingsRepository storeSettings;
 
     public OrderController(OrderService orders, PaymentService payments,
-                           CustomerAccountService customerAccounts, AdminCustomerService adminCustomers) {
+                           CustomerAccountService customerAccounts, AdminCustomerService adminCustomers,
+                           SettingsRepository storeSettings) {
         this.orders = orders;
         this.payments = payments;
         this.customerAccounts = customerAccounts;
         this.adminCustomers = adminCustomers;
+        this.storeSettings = storeSettings;
     }
 
     /** Guest checkout. Returns the order confirmation (201). Repeating the same idempotency key returns the same order. */
@@ -42,10 +50,17 @@ public class OrderController {
     public OrderPublicResponse create(@Valid @RequestBody CreateOrderRequest request,
                                       @RequestHeader(value = "X-Idempotency-Key", required = false) String key,
                                       Authentication authentication) {
+        StoreSettings currentSettings = storeSettings.findById("store").orElseGet(StoreSettings::new);
+        if (!currentSettings.isStoreOpen() || currentSettings.isMaintenanceMode()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Checkout is temporarily unavailable");
+        }
         String customerId = authentication != null && authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch("ROLE_CUSTOMER"::equals)
                 ? customerAccounts.customerIdForEmail(authentication.getName()) : null;
+        if (customerId == null && !currentSettings.isGuestCheckoutEnabled()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Sign in to place an order");
+        }
         return OrderPublicResponse.from(orders.create(request, key, customerId));
     }
 
@@ -74,6 +89,18 @@ public class OrderController {
     public Order updateStatus(@PathVariable String id,
                               @Valid @RequestBody OrderStatusRequest request) {
         return orders.updateStatus(id, request);
+    }
+
+    @PatchMapping("/admin/orders/{id}/delivery")
+    public Order updateDelivery(@PathVariable String id,
+                                @Valid @RequestBody OrderDeliveryRequest request) {
+        return orders.updateDelivery(id, request);
+    }
+
+    @PatchMapping("/admin/orders/{id}/internal-note")
+    public Order updateInternalNote(@PathVariable String id,
+                                    @Valid @RequestBody OrderInternalNoteRequest request) {
+        return orders.updateInternalNote(id, request);
     }
 
     @PatchMapping("/admin/orders/{id}/payment")

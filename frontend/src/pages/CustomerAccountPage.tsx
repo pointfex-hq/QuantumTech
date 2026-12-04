@@ -171,8 +171,15 @@ export const CustomerAccountPage: React.FC = () => {
       setAddressError('');
       setError('');
     };
+    const handleBackendSync = () => {
+      if (customerAuthService.getSession()) void loadAccount();
+    };
     window.addEventListener('quantum_customer_auth_updated', handleAuthUpdate);
-    return () => window.removeEventListener('quantum_customer_auth_updated', handleAuthUpdate);
+    window.addEventListener('quantum_backend_sync_updated', handleBackendSync);
+    return () => {
+      window.removeEventListener('quantum_customer_auth_updated', handleAuthUpdate);
+      window.removeEventListener('quantum_backend_sync_updated', handleBackendSync);
+    };
   }, []);
 
   useEffect(() => {

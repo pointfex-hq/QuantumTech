@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Campaign, CampaignStatus } from '../../types';
 import { promotionService } from '../../services/promotionService';
@@ -6,6 +7,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { Icons } from '../../utilities/icons';
 import { ImageUploadInput } from '../../components/ImageUploadInput';
+import { AdminSwitch } from '../../components/AdminSwitch';
 
 const BANNER_POSITIONS: { label: string; value: Campaign['bannerPosition'] }[] = [
   { label: 'Featured Festival Section (Homepage)', value: 'featured' },
@@ -17,6 +19,7 @@ const BANNER_POSITIONS: { label: string; value: Campaign['bannerPosition'] }[] =
 export const AdminCampaignsPage: React.FC = () => {
   const { language } = useLanguage();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -98,6 +101,28 @@ export const AdminCampaignsPage: React.FC = () => {
     setShowCountdown(camp.showCountdown ?? true);
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    const newRequest = searchParams.get('new');
+    if (newRequest === '1' || newRequest === 'flash') {
+      openAddModal();
+      if (newRequest === 'flash') {
+        setName('Flash Deal');
+        setSlug('flash-deal');
+        setOccasion('Flash Sale');
+        setBannerPosition('middle');
+        setBadgeText('FLASH DEAL');
+      }
+      setSearchParams(new URLSearchParams(), { replace: true });
+      return;
+    }
+    const editId = searchParams.get('edit');
+    const campaign = editId ? campaigns.find((item) => item.id === editId) : undefined;
+    if (campaign) {
+      openEditModal(campaign);
+      setSearchParams(new URLSearchParams(), { replace: true });
+    }
+  }, [campaigns, searchParams, setSearchParams]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -536,17 +561,13 @@ export const AdminCampaignsPage: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center gap-3 pt-2">
-                <input
-                  type="checkbox"
-                  id="countdown-toggle"
+              <div className="flex items-center justify-between gap-3 pt-2">
+                <span className="min-w-0 font-semibold text-ink">Display Real-time Countdown Timer on Homepage &amp; Landing Page</span>
+                <AdminSwitch
+                  label="Display real-time countdown timer on homepage and landing page"
                   checked={showCountdown}
-                  onChange={(e) => setShowCountdown(e.target.checked)}
-                  className="h-4 w-4 rounded border-border text-quantum focus:ring-quantum"
+                  onChange={setShowCountdown}
                 />
-                <label htmlFor="countdown-toggle" className="font-semibold text-ink cursor-pointer">
-                  Display Real-time Countdown Timer on Homepage & Landing Page
-                </label>
               </div>
 
               <div className="p-4 bg-surface-alt rounded-xl border border-border flex justify-end gap-3 pt-4">

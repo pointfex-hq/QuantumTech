@@ -53,7 +53,7 @@ public class CartService {
         List<CartLine> okLines = lines.stream().filter(CartLine::isOk).toList();
         int subtotal = okLines.stream().mapToInt(CartLine::lineTotal).sum();
         int itemCount = okLines.stream().mapToInt(CartLine::quantity).sum();
-        Integer delivery = area == null ? null : deliveryCharge(area);
+        Integer delivery = area == null ? null : deliveryCharge(area, subtotal);
         int total = subtotal + (delivery == null ? 0 : delivery);
         List<String> issues = lines.stream().filter(l -> !l.isOk()).map(CartLine::message).toList();
 
@@ -62,6 +62,16 @@ public class CartService {
 
     public int deliveryCharge(String area) {
         StoreSettings store = settings.findById("store").orElseGet(StoreSettings::new);
+        return INSIDE_DHAKA.equals(area)
+                ? store.getDeliveryChargeInsideDhaka()
+                : store.getDeliveryChargeOutsideDhaka();
+    }
+
+    private int deliveryCharge(String area, int subtotal) {
+        StoreSettings store = settings.findById("store").orElseGet(StoreSettings::new);
+        if (store.isFreeDeliveryEnabled() && subtotal >= store.getFreeDeliveryMinimum()) {
+            return 0;
+        }
         return INSIDE_DHAKA.equals(area)
                 ? store.getDeliveryChargeInsideDhaka()
                 : store.getDeliveryChargeOutsideDhaka();
