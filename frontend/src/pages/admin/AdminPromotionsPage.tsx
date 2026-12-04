@@ -408,7 +408,6 @@ const MetricCard: React.FC<{ label: string; value: string; icon: typeof Icons.ca
     </span>
   </div>
 );
-
 const Field: React.FC<{
   label: string;
   value: string;
