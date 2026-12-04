@@ -14,9 +14,11 @@ class FrontendContractTest {
         Product product = new Product();
         product.setFeatured(true);
         product.setNew(true);
+        product.setSku("QT-CHG-001");
 
         JsonNode json = objectMapper.readTree(objectMapper.writeValueAsString(product));
 
+        assertEquals("QT-CHG-001", json.get("sku").asText());
         assertTrue(json.get("isFeatured").asBoolean());
         assertTrue(json.get("isNew").asBoolean());
         assertNull(json.get("featured"));
@@ -44,20 +46,28 @@ class FrontendContractTest {
     void promotionFlagsAndHeroSettingsUseFrontendV2PropertyNames() throws Exception {
         PromotionalPopup popup = new PromotionalPopup();
         popup.setEnabled(true);
+        popup.setShowDontShowAgain(true);
         ProductDiscount discount = new ProductDiscount();
         discount.setActive(true);
         Coupon coupon = new Coupon();
         coupon.setActive(true);
         StoreSettings settings = new StoreSettings();
         settings.setHeroTitleLine1("Gear up.");
+        settings.setFreeDeliveryEnabled(true);
+        settings.setFreeDeliveryMinimum(2000);
+        settings.setBkashEnabled(false);
 
-        assertTrue(objectMapper.readTree(objectMapper.writeValueAsString(popup))
-                .get("isEnabled").asBoolean());
+        JsonNode popupJson = objectMapper.readTree(objectMapper.writeValueAsString(popup));
+        assertTrue(popupJson.get("isEnabled").asBoolean());
+        assertTrue(popupJson.get("showDontShowAgain").asBoolean());
         assertTrue(objectMapper.readTree(objectMapper.writeValueAsString(discount))
                 .get("isActive").asBoolean());
         assertTrue(objectMapper.readTree(objectMapper.writeValueAsString(coupon))
                 .get("isActive").asBoolean());
-        assertEquals("Gear up.", objectMapper.readTree(objectMapper.writeValueAsString(settings))
-                .get("heroTitleLine1").asText());
+        JsonNode settingsJson = objectMapper.readTree(objectMapper.writeValueAsString(settings));
+        assertEquals("Gear up.", settingsJson.get("heroTitleLine1").asText());
+        assertTrue(settingsJson.get("freeDeliveryEnabled").asBoolean());
+        assertEquals(2000, settingsJson.get("freeDeliveryMinimum").asInt());
+        assertFalse(settingsJson.get("bkashEnabled").asBoolean());
     }
 }

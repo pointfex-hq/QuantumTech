@@ -1,6 +1,8 @@
 package com.quantumtech.backend.service;
 
 import com.quantumtech.backend.model.OrderCounter;
+import com.quantumtech.backend.model.StoreSettings;
+import com.quantumtech.backend.repository.SettingsRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
@@ -11,6 +13,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,5 +41,24 @@ class OrderNumberGeneratorTest {
         assertTrue(query.getValue().getQueryObject().toJson().contains("order-261123"));
         assertTrue(options.getValue().isUpsert());
         assertTrue(options.getValue().isReturnNew());
+    }
+
+    @Test
+    void appliesConfiguredOrderPrefixAndTimeZone() {
+        MongoTemplate mongo = mock(MongoTemplate.class);
+        SettingsRepository settings = mock(SettingsRepository.class);
+        StoreSettings store = new StoreSettings();
+        store.setOrderNumberPrefix("SHOP");
+        store.setTimeZone("UTC");
+        when(settings.findById("store")).thenReturn(Optional.of(store));
+        OrderCounter counter = new OrderCounter();
+        counter.setSeq(2);
+        when(mongo.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class),
+                eq(OrderCounter.class))).thenReturn(counter);
+        Clock clock = Clock.fixed(Instant.parse("2026-11-22T20:00:00Z"), ZoneOffset.UTC);
+
+        String number = new OrderNumberGenerator(mongo, settings, clock).next();
+
+        assertEquals("SHOP-261122-0002", number);
     }
 }

@@ -4,7 +4,17 @@ export type DeliveryArea = 'Inside Dhaka' | 'Outside Dhaka';
 
 export type PaymentMethod = 'COD' | 'bKash' | 'Nagad';
 
-export type PaymentStatus = 'Not required' | 'Awaiting verification' | 'Verified' | 'Failed' | 'Pending collection' | 'Verification pending';
+export type PaymentStatus =
+  | 'Not required'
+  | 'Awaiting verification'
+  | 'Pending collection'
+  | 'Verification pending'
+  | 'Verified'
+  | 'Failed'
+  | 'Collected'
+  | 'Refund pending'
+  | 'Refunded'
+  | 'Cancelled';
 
 export type OrderStatus = 'Pending' | 'Confirmed' | 'Shipped' | 'Delivered' | 'Cancelled';
 
@@ -29,6 +39,7 @@ export interface Product {
   name: string;
   nameBn: string;
   slug: string;
+  sku?: string;
   categoryId: string;
   categoryName: string;
   categoryNameBn: string;
@@ -58,6 +69,20 @@ export interface Category {
   status: CategoryStatus;
   iconName: string;
   productCount?: number;
+  parentId?: string;
+  description?: string;
+  image?: string;
+  tags?: string[];
+}
+
+export interface Brand {
+  id: string;
+  name: string;
+  slug: string;
+  logo?: string;
+  visible: boolean;
+  sortOrder: number;
+  productCount: number;
 }
 
 export interface CartItem {
@@ -107,6 +132,9 @@ export interface Order {
   area: DeliveryArea;
   address: string;
   note?: string;
+  internalNote?: string;
+  courier?: string;
+  trackingNumber?: string;
   subtotal: number;
   promotionalDiscount?: number;
   couponCode?: string;
@@ -148,6 +176,10 @@ export interface Review {
   updatedAt?: string;
   moderatedBy?: string;
   moderatedAt?: string;
+  reported?: boolean;
+  adminReply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
 }
 
 export interface ReviewStats {
@@ -182,6 +214,13 @@ export interface StoreSettings {
   nagadNumber: string;
   deliveryChargeInsideDhaka: number;
   deliveryChargeOutsideDhaka: number;
+  insideDhakaDeliveryTime: string;
+  outsideDhakaDeliveryTime: string;
+  freeDeliveryEnabled: boolean;
+  freeDeliveryMinimum: number;
+  cashOnDeliveryEnabled: boolean;
+  bkashEnabled: boolean;
+  nagadEnabled: boolean;
   lowStockThreshold: number;
   facebookUrl: string;
   instagramUrl: string;
@@ -189,6 +228,14 @@ export interface StoreSettings {
   messengerUrl: string;
   address: string;
   businessHours: string;
+  storeLogoUrl: string;
+  currencyCode: 'BDT';
+  timeZone: string;
+  storefrontLanguage: Language;
+  orderNumberPrefix: string;
+  storeOpen: boolean;
+  maintenanceMode: boolean;
+  guestCheckoutEnabled: boolean;
 
   // Hero Section Customization
   heroBadgeText?: string;
@@ -213,6 +260,9 @@ export interface StoreSettings {
   heroRatingScore?: string;
   heroRatingText?: string;
   heroRatingTextBn?: string;
+  reviewApprovalRequired?: boolean;
+  reviewVerifiedPurchaseRequired?: boolean;
+  reviewEmailAlerts?: boolean;
 }
 
 export interface ToastMessage {
@@ -229,6 +279,26 @@ export interface AdminSession {
   role: 'Owner' | 'Staff';
   loginTime: number;
   rememberMe?: boolean;
+  profileImageUrl?: string;
+  emailVerified?: boolean;
+}
+
+export interface AdminProfile {
+  name: string;
+  email: string;
+  role: 'Owner' | 'Staff';
+  profileImageUrl: string | null;
+  emailVerified: boolean;
+  pendingEmail: string | null;
+  twoFactorEnabled: boolean;
+  newDeviceAlertsEnabled: boolean;
+}
+
+export interface AdminActiveSession {
+  id: string;
+  deviceName: string;
+  createdAt: string;
+  current: boolean;
 }
 
 export * from './promotions';

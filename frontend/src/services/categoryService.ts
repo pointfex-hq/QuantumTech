@@ -121,6 +121,14 @@ export const categoryService = {
   },
 
   async deleteCategory(id: string): Promise<{ success: boolean; error?: string }> {
+    const hasChildren = this.getAdminCategories().some((category) => category.parentId === id);
+    if (hasChildren) {
+      return {
+        success: false,
+        error: 'Cannot delete category: move or delete its child categories first.',
+      };
+    }
+
     const products = getItem<Product[]>(STORAGE_KEYS.PRODUCTS, []).filter(
       p => p.status !== 'Deleted' && !isLegacySeedProduct(p)
     );

@@ -4,11 +4,12 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { orderService } from '../../services/orderService';
 import { useToast } from '../../context/ToastContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { Order, OrderStatus, PaymentStatus } from '../../types';
+import { Order, OrderStatus } from '../../types';
 import { Icons } from '../../utilities/icons';
-import { formatCurrency, formatNumber } from '../../utilities/currency';
+import { formatCurrency } from '../../utilities/currency';
 import { Modal } from '../../components/Modal';
 import { InvoicePrint } from '../../components/InvoicePrint';
+import { settingsService } from '../../services/settingsService';
 
 export const AdminOrderDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -19,6 +20,14 @@ export const AdminOrderDetailPage: React.FC = () => {
   const [order, setOrder] = useState<Order | null>(() => {
     return id ? orderService.getOrderById(id) || orderService.getOrderByNumber(id) || null : null;
   });
+  const [selectedStatus, setSelectedStatus] = useState<OrderStatus>(() => order?.status || 'Pending');
+  const [courier, setCourier] = useState(() => order?.courier || '');
+  const [trackingNumber, setTrackingNumber] = useState(() => order?.trackingNumber || '');
+  const [internalNote, setInternalNote] = useState(() => order?.internalNote || '');
+  const [statusSaving, setStatusSaving] = useState(false);
+  const [deliverySaving, setDeliverySaving] = useState(false);
+  const [noteSaving, setNoteSaving] = useState(false);
+  const messengerUrl = settingsService.getSettings().messengerUrl;
 
   // Cancellation Modal state
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -27,11 +36,19 @@ export const AdminOrderDetailPage: React.FC = () => {
   // Failed payment confirmation modal
   const [failPaymentModalOpen, setFailPaymentModalOpen] = useState(false);
 
+  const applyOrder = (updated: Order) => {
+    setOrder(updated);
+    setSelectedStatus(updated.status);
+    setCourier(updated.courier || '');
+    setTrackingNumber(updated.trackingNumber || '');
+    setInternalNote(updated.internalNote || '');
+  };
+
   useEffect(() => {
     if (id) {
       const found = orderService.getOrderById(id) || orderService.getOrderByNumber(id);
       if (found) {
-        setOrder(found);
+        applyOrder(found);
       } else {
         showToast('Order not found.', 'error');
         navigate('/admin/orders');
@@ -42,7 +59,7 @@ export const AdminOrderDetailPage: React.FC = () => {
   const refreshOrder = () => {
     if (!order) return;
     const updated = orderService.getOrderById(order.id);
-    if (updated) setOrder(updated);
+    if (updated) applyOrder(updated);
   };
 
   // Payment Verification Handler
@@ -61,13 +78,55 @@ export const AdminOrderDetailPage: React.FC = () => {
   // Status Progression Handler
   const handleStatusChange = async (newStatus: OrderStatus) => {
     if (!order) return;
-    const res = await orderService.updateOrderStatusLive(order.id, newStatus);
-    if (!res.success) {
-      showToast(res.error || 'Failed to update order status.', 'error');
+    if (newStatus === 'Cancelled') {
+      setSelectedStatus(order.status);
+      setCancelModalOpen(true);
       return;
     }
-    refreshOrder();
-    showToast(`Order status updated to ${newStatus}.`, 'success');
+    setStatusSaving(true);
+    try {
+      const res = await orderService.updateOrderStatusLive(order.id, newStatus);
+      if (!res.success || !res.order) {
+        showToast(res.error || 'Failed to update order status.', 'error');
+        return;
+      }
+      applyOrder(res.order);
+      showToast(`Order status updated to ${newStatus}.`, 'success');
+    } finally {
+      setStatusSaving(false);
+    }
+  };
+
+  const handleSaveDelivery = async () => {
+    if (!order) return;
+    setDeliverySaving(true);
+    try {
+      const res = await orderService.updateOrderDeliveryLive(order.id, courier, trackingNumber);
+      if (!res.success || !res.order) {
+        showToast(res.error || 'Failed to update delivery details.', 'error');
+        return;
+      }
+      applyOrder(res.order);
+      showToast('Delivery details saved.', 'success');
+    } finally {
+      setDeliverySaving(false);
+    }
+  };
+
+  const handleSaveInternalNote = async () => {
+    if (!order) return;
+    setNoteSaving(true);
+    try {
+      const res = await orderService.updateOrderInternalNoteLive(order.id, internalNote);
+      if (!res.success || !res.order) {
+        showToast(res.error || 'Failed to save internal note.', 'error');
+        return;
+      }
+      applyOrder(res.order);
+      showToast('Internal note saved.', 'success');
+    } finally {
+      setNoteSaving(false);
+    }
   };
 
   // Confirm Cancellation
@@ -77,14 +136,19 @@ export const AdminOrderDetailPage: React.FC = () => {
       showToast('Please provide a reason for cancellation.', 'error');
       return;
     }
-    const res = await orderService.updateOrderStatusLive(order.id, 'Cancelled', 'Admin', cancelReason, cancelReason);
-    if (!res.success) {
-      showToast(res.error || 'Failed to cancel order.', 'error');
-      return;
+    setStatusSaving(true);
+    try {
+      const res = await orderService.updateOrderStatusLive(order.id, 'Cancelled', 'Admin', cancelReason, cancelReason);
+      if (!res.success || !res.order) {
+        showToast(res.error || 'Failed to cancel order.', 'error');
+        return;
+      }
+      applyOrder(res.order);
+      setCancelModalOpen(false);
+      showToast('Order cancelled and inventory quantities restored to stock.', 'info');
+    } finally {
+      setStatusSaving(false);
     }
-    refreshOrder();
-    setCancelModalOpen(false);
-    showToast('Order cancelled and inventory quantities restored to stock.', 'info');
   };
 
   if (!order) {
@@ -101,38 +165,85 @@ export const AdminOrderDetailPage: React.FC = () => {
     && (order.history || []).some(
       (entry) => entry.changedBy === 'Customer' && entry.note?.startsWith('Customer resubmitted ')
     );
+  const statusOptions: OrderStatus[] = order.status === 'Pending'
+    ? ['Pending', 'Confirmed', 'Cancelled']
+    : order.status === 'Confirmed'
+      ? ['Confirmed', 'Shipped', 'Cancelled']
+      : order.status === 'Shipped'
+        ? ['Shipped', 'Delivered', 'Cancelled']
+        : [order.status];
+  const timelineStages: { status: OrderStatus; title: string; detail: string }[] = [
+    { status: 'Pending', title: 'Order placed', detail: 'Customer submitted the order' },
+    { status: 'Confirmed', title: 'Confirmed by store', detail: 'Order details were confirmed' },
+    {
+      status: 'Shipped',
+      title: 'Shipped with courier',
+      detail: order.trackingNumber
+        ? `${order.courier ? `${order.courier} · ` : ''}${order.trackingNumber}`
+        : 'Parcel handed to the delivery courier',
+    },
+    {
+      status: 'Delivered',
+      title: order.paymentMethod === 'COD' ? 'Delivered & cash collected' : 'Delivered',
+      detail: order.paymentMethod === 'COD' ? 'Cash collected at the doorstep' : 'Order delivered to customer',
+    },
+  ];
+  const progressStatus = order.status === 'Cancelled'
+    ? [...(order.history || [])].reverse().find((entry) => entry.toStatus !== 'Cancelled')?.toStatus || 'Pending'
+    : order.status;
+  const progressIndex = timelineStages.findIndex((stage) => stage.status === progressStatus);
+  const latestHistoryFor = (status: OrderStatus) => {
+    const entries = (order.history || []).filter((entry) => entry.toStatus === status);
+    return entries[entries.length - 1];
+  };
+  const paymentLabel = order.paymentMethod === 'COD'
+    ? order.paymentStatus === 'Collected' ? 'Collected' : 'Unpaid'
+    : order.paymentStatus;
 
   return (
     <>
     <InvoicePrint order={order} />
-    <div className="flex flex-col gap-6 max-w-6xl mx-auto">
+    <div className="flex flex-col gap-4 max-w-6xl mx-auto">
       {/* Top Breadcrumb & Action Navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-2">
             <Link to="/admin/orders" className="caption-3 text-muted hover:text-quantum flex items-center gap-1 font-semibold">
               <FontAwesomeIcon icon={Icons.chevronLeft} className="h-2.5 w-2.5" />
               <span>Back to Orders List</span>
             </Link>
           </div>
-          <div className="flex items-center gap-3">
-            <h1 className="heading-5 sm:heading-4 font-bold text-ink flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="heading-5 font-bold text-ink flex flex-wrap items-center gap-2">
               <span>Order</span>
-              <span className="font-mono text-quantum font-bold">{order.orderNumber}</span>
+              <span className="font-mono text-ink font-bold">{order.orderNumber}</span>
             </h1>
+            <span className={`caption-4 px-2.5 py-1 rounded-full font-bold ${
+              order.status === 'Cancelled'
+                ? 'bg-rose-100 text-rose-800'
+                : order.status === 'Delivered'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : order.status === 'Shipped'
+                    ? 'bg-indigo-100 text-indigo-800'
+                    : order.status === 'Confirmed'
+                      ? 'bg-blue-100 text-blue-800'
+                      : 'bg-amber-100 text-amber-900'
+            }`}>
+              {order.status}
+            </span>
             {isPendingOld && (
-              <span className="caption-4 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">
-                &gt;24 Hours Pending
+              <span className="caption-5 px-2 py-1 rounded-full bg-amber-50 text-amber-800 font-semibold border border-amber-200">
+                Pending over 24h
               </span>
             )}
           </div>
-          <p className="caption-3 text-muted mt-0.5">
+          <p className="caption-4 text-muted mt-1">
             Placed on {new Date(order.createdAt).toLocaleDateString()} at {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </p>
         </div>
 
         {/* Action Header Buttons */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => window.print()}
@@ -141,18 +252,29 @@ export const AdminOrderDetailPage: React.FC = () => {
             <FontAwesomeIcon icon={Icons.order} className="h-3.5 w-3.5" />
             <span>Print Invoice</span>
           </button>
+          {order.status === 'Pending' && (
+            <button
+              type="button"
+              onClick={() => handleStatusChange('Confirmed')}
+              disabled={statusSaving || (isMobilePayment && order.paymentStatus !== 'Verified')}
+              className="btn-base bg-quantum text-white hover:bg-quantum-hover button-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <FontAwesomeIcon icon={Icons.check} className="h-3.5 w-3.5" />
+              <span>Confirm order</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* Main Order Details Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Left 8 Cols: Ordered Items, Totals & Timeline */}
         <div className="lg:col-span-8 flex flex-col gap-6">
           {/* Card 1: Ordered Items Table */}
-          <div className="bg-surface rounded-2xl border border-border p-6 shadow-xs">
-            <h2 className="title-2 font-bold text-ink mb-4 flex items-center gap-2">
+          <div className="bg-surface rounded-2xl border border-border p-4 sm:p-5 shadow-xs">
+            <h2 className="title-3 font-bold text-ink mb-3 flex items-center gap-2">
               <FontAwesomeIcon icon={Icons.package} className="h-4 w-4 text-quantum" />
-              <span>Ordered Items ({order.items.reduce((s, i) => s + i.quantity, 0)})</span>
+              <span>Items ({order.items.reduce((s, i) => s + i.quantity, 0)})</span>
             </h2>
 
             <div className="divide-y divide-border">
@@ -199,6 +321,12 @@ export const AdminOrderDetailPage: React.FC = () => {
                 <span>Delivery Charge ({order.area})</span>
                 <span className="font-semibold text-ink">{formatCurrency(order.deliveryCharge, 'en')}</span>
               </div>
+              {order.couponDiscount && order.couponDiscount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Discount{order.couponCode ? ` (${order.couponCode})` : ''}</span>
+                  <span className="font-semibold">−{formatCurrency(order.couponDiscount, 'en')}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold text-ink pt-2 border-t border-border">
                 <span>Final Total</span>
                 <span className="text-quantum font-bold text-lg">{formatCurrency(order.total, 'en')}</span>
@@ -206,142 +334,136 @@ export const AdminOrderDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 2: Order Status & Cancellation History */}
-          <div className="bg-surface rounded-2xl border border-border p-6 shadow-xs">
-            <h2 className="title-2 font-bold text-ink mb-4 flex items-center gap-2">
+          {/* Card 2: Order timeline */}
+          <div className="bg-surface rounded-2xl border border-border p-4 sm:p-5 shadow-xs">
+            <h2 className="title-3 font-bold text-ink mb-4 flex items-center gap-2">
               <FontAwesomeIcon icon={Icons.clock} className="h-4 w-4 text-quantum" />
-              <span>Order Lifecycle &amp; History Log</span>
+              <span>Order timeline</span>
             </h2>
 
             {order.status === 'Cancelled' && (
-              <div className="mb-4 p-4 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 flex items-start gap-3">
-                <FontAwesomeIcon icon={Icons.warning} className="h-5 w-5 text-rose-600 mt-0.5 flex-shrink-0" />
-                <div>
-                  <span className="font-bold block text-sm">Order Cancelled</span>
-                  <p className="caption-3 text-rose-800 mt-0.5">
-                    <strong>Reason:</strong> {order.cancellationReason || 'Admin or customer cancelled'}
-                  </p>
-                  <span className="caption-5 text-rose-700 block mt-1">
-                    * Ordered quantities have been automatically restored to product stock.
-                  </span>
-                </div>
+              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+                <strong>Order cancelled.</strong> {order.cancellationReason || 'No cancellation reason was recorded.'}
               </div>
             )}
 
-            <div className="relative pl-6 border-l-2 border-slate-200 space-y-5">
-              {(order.history || []).map((hist, index) => (
-                <div key={hist.id || index} className="relative">
-                  <div className="absolute -left-[31px] top-1.5 h-3.5 w-3.5 rounded-full bg-quantum border-2 border-white shadow-xs" />
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="title-4 font-bold text-ink">
-                      {hist.toStatus} Stage
+            <div className="relative ml-1 border-l-2 border-border pl-5">
+              {timelineStages.map((stage, index) => {
+                const history = latestHistoryFor(stage.status);
+                const complete = index <= progressIndex;
+                const active = index === progressIndex && order.status !== 'Cancelled';
+                return (
+                  <div key={stage.status} className={`relative ${index < timelineStages.length - 1 ? 'pb-5' : ''}`}>
+                    <span className={`absolute -left-[27px] top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 ${
+                      complete ? 'border-quantum bg-quantum' : 'border-border bg-surface'
+                    }`}>
+                      {complete && <FontAwesomeIcon icon={Icons.check} className="h-2 w-2 text-white" />}
                     </span>
-                    <span className="caption-5 text-muted">
-                      {new Date(hist.changedAt).toLocaleString()}
-                    </span>
+                    <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between">
+                      <span className={`text-sm font-semibold ${complete ? 'text-ink' : 'text-muted'}`}>{stage.title}</span>
+                      {history?.changedAt && (
+                        <time className="caption-5 text-muted">
+                          {new Date(history.changedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                        </time>
+                      )}
+                    </div>
+                    <p className={`caption-4 mt-0.5 ${complete ? 'text-slate-600' : 'text-muted'}`}>
+                      {history?.note || stage.detail}
+                    </p>
+                    {active && <span className="caption-5 mt-1 inline-block font-semibold text-quantum">Current stage</span>}
                   </div>
-                  <p className="caption-3 text-slate-600 mt-0.5">{hist.note}</p>
-                  <span className="caption-5 text-muted block mt-0.5">Updated by: <strong>{hist.changedBy}</strong></span>
-                </div>
-              ))}
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-surface rounded-2xl border border-border p-4 sm:p-5 shadow-xs">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="title-3 font-bold text-ink">Internal note</h2>
+              <span className="caption-5 text-muted">Visible to admins only</span>
+            </div>
+            <label htmlFor="order-internal-note" className="sr-only">Internal note</label>
+            <textarea
+              id="order-internal-note"
+              rows={3}
+              maxLength={2000}
+              value={internalNote}
+              onChange={(event) => setInternalNote(event.target.value)}
+              placeholder="Add a note for your team..."
+              className="w-full resize-y rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-muted focus:border-quantum focus:outline-none focus:ring-1 focus:ring-quantum"
+            />
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <span className="caption-5 text-muted">{internalNote.length}/2000</span>
+              <button
+                type="button"
+                onClick={handleSaveInternalNote}
+                disabled={noteSaving || internalNote === (order.internalNote || '')}
+                className="btn-base bg-quantum text-white hover:bg-quantum-hover button-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {noteSaving ? 'Saving…' : 'Save note'}
+              </button>
             </div>
           </div>
         </div>
 
-        {/* Right 4 Cols: Workflow Progression, Customer Info & Payment Verification */}
-        <div className="lg:col-span-4 flex flex-col gap-6">
-          {/* Card 3: Workflow Action Panel */}
-          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
-            <div>
-              <span className="caption-4 font-semibold uppercase text-muted tracking-wider block mb-1">Current Status</span>
-              <div className="flex items-center gap-2">
-                <span className={`caption-2 px-3 py-1 rounded-full font-bold ${
-                  order.status === 'Cancelled'
-                    ? 'bg-rose-100 text-rose-800'
-                    : order.status === 'Delivered'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : order.status === 'Shipped'
-                    ? 'bg-indigo-100 text-indigo-800'
-                    : order.status === 'Confirmed'
-                    ? 'bg-blue-100 text-blue-800'
-                    : 'bg-amber-100 text-amber-800'
-                }`}>
-                  {order.status}
-                </span>
-              </div>
-            </div>
-
-            {/* Allowed Forward Progression Steps */}
+        {/* Right 4 Cols: Status, Customer, Delivery & Payment */}
+        <div className="lg:col-span-4 flex flex-col gap-4">
+          <div className="order-1 bg-surface rounded-2xl border border-border p-4 shadow-xs flex flex-col gap-3">
+            <h2 className="title-3 font-bold text-ink">Update status</h2>
+            <label htmlFor="order-status" className="caption-4 font-semibold text-muted">Order status</label>
+            <select
+              id="order-status"
+              value={selectedStatus}
+              disabled={order.status === 'Delivered' || order.status === 'Cancelled' || statusSaving}
+              onChange={(event) => {
+                const nextStatus = event.target.value as OrderStatus;
+                if (nextStatus === 'Cancelled') {
+                  setSelectedStatus(order.status);
+                  setCancelModalOpen(true);
+                } else {
+                  setSelectedStatus(nextStatus);
+                }
+              }}
+              className="h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-ink focus:border-quantum focus:outline-none focus:ring-1 focus:ring-quantum disabled:opacity-60"
+            >
+              {statusOptions.map((status) => <option key={status} value={status}>{status}</option>)}
+            </select>
+            <button
+              type="button"
+              onClick={() => handleStatusChange(selectedStatus)}
+              disabled={statusSaving || selectedStatus === order.status || (isMobilePayment && selectedStatus === 'Confirmed' && order.paymentStatus !== 'Verified')}
+              className="btn-base bg-quantum text-white hover:bg-quantum-hover button-sm w-full justify-center font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {statusSaving ? 'Saving…' : 'Save status'}
+            </button>
+            {isMobilePayment && order.status === 'Pending' && order.paymentStatus !== 'Verified' && (
+              <p className="caption-5 leading-snug text-rose-700">
+                Verify the {order.paymentMethod} payment before confirming this order.
+              </p>
+            )}
             {order.status !== 'Delivered' && order.status !== 'Cancelled' && (
-              <div className="flex flex-col gap-2 pt-2 border-t border-border">
-                <span className="caption-4 font-semibold text-slate-700">Advance Workflow:</span>
-
-                {order.status === 'Pending' && (
-                  <div>
-                    <button
-                      type="button"
-                      disabled={isMobilePayment && order.paymentStatus !== 'Verified'}
-                      onClick={() => handleStatusChange('Confirmed')}
-                      className="btn-base bg-quantum text-white hover:bg-quantum-hover button-sm w-full justify-center font-semibold disabled:opacity-50 disabled:cursor-not-allowed shadow-2xs"
-                    >
-                      <FontAwesomeIcon icon={Icons.check} className="h-3.5 w-3.5" />
-                      <span>Confirm Order (Call Verified)</span>
-                    </button>
-                    {isMobilePayment && order.paymentStatus !== 'Verified' && (
-                      <p className="caption-5 text-rose-600 mt-1.5 leading-snug">
-                        * You must verify the {order.paymentMethod} payment before confirming.
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {order.status === 'Confirmed' && (
-                  <button
-                    type="button"
-                    onClick={() => handleStatusChange('Shipped')}
-                    className="btn-base bg-indigo-600 text-white hover:bg-indigo-700 button-sm w-full justify-center font-semibold shadow-2xs"
-                  >
-                    <FontAwesomeIcon icon={Icons.truck} className="h-3.5 w-3.5" />
-                    <span>Mark Handed Over to Courier</span>
-                  </button>
-                )}
-
-                {order.status === 'Shipped' && (
-                  <button
-                    type="button"
-                    onClick={() => handleStatusChange('Delivered')}
-                    className="btn-base bg-emerald-600 text-white hover:bg-emerald-700 button-sm w-full justify-center font-semibold shadow-2xs"
-                  >
-                    <FontAwesomeIcon icon={Icons.circleCheck} className="h-3.5 w-3.5" />
-                    <span>Mark Successfully Delivered</span>
-                  </button>
-                )}
-
-                {/* Cancel Button */}
-                <button
-                  type="button"
-                  onClick={() => setCancelModalOpen(true)}
-                  className="btn-base bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-100 button-sm w-full justify-center font-semibold mt-1"
-                >
-                  <FontAwesomeIcon icon={Icons.close} className="h-3.5 w-3.5" />
-                  <span>Cancel Order &amp; Restore Stock</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(true)}
+                className="btn-base border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 button-sm w-full justify-center font-semibold"
+              >
+                Cancel order
+              </button>
             )}
           </div>
 
           {/* Card 4: Payment Verification Panel */}
-          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-4">
+          <div className="order-4 bg-surface rounded-2xl border border-border p-4 shadow-xs flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h3 className="title-3 font-bold text-ink">Payment Status</h3>
               <span className={`caption-4 px-2.5 py-0.5 rounded-full font-bold ${
-                order.paymentStatus === 'Verified'
+                paymentLabel === 'Verified' || paymentLabel === 'Collected'
                   ? 'bg-emerald-100 text-emerald-800'
-                  : order.paymentStatus === 'Failed'
+                  : paymentLabel === 'Failed'
                   ? 'bg-rose-100 text-rose-800'
                   : 'bg-amber-100 text-amber-800'
               }`}>
-                {order.paymentStatus}
+                {paymentLabel}
               </span>
             </div>
 
@@ -407,48 +529,112 @@ export const AdminOrderDetailPage: React.FC = () => {
             )}
           </div>
 
-          {/* Card 5: Customer & Delivery Address */}
-          <div className="bg-surface rounded-2xl border border-border p-5 shadow-xs flex flex-col gap-3.5">
+          {/* Customer */}
+          <div className="order-2 bg-surface rounded-2xl border border-border p-4 shadow-xs flex flex-col gap-3">
             <h3 className="title-3 font-bold text-ink flex items-center gap-2">
               <FontAwesomeIcon icon={Icons.user} className="h-3.5 w-3.5 text-quantum" />
-              <span>Customer Details</span>
+              <span>Customer</span>
             </h3>
 
             <div className="flex flex-col gap-2 text-xs">
-              <div>
-                <span className="caption-5 text-muted block">Full Name:</span>
-                <span className="font-bold text-ink text-sm">{order.customerName}</span>
-              </div>
-
-              <div>
-                <span className="caption-5 text-muted block">Mobile Phone:</span>
-                <a href={`tel:${order.phone}`} className="font-mono font-bold text-quantum hover:underline flex items-center gap-1">
+              <span className="font-bold text-ink text-sm">{order.customerName}</span>
+              <a href={`tel:${order.phone}`} className="font-mono text-xs font-medium text-muted hover:text-quantum">
+                <FontAwesomeIcon icon={Icons.phone} className="mr-1.5 h-3 w-3" />
+                {order.phone}
+              </a>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <a
+                  href={`tel:${order.phone}`}
+                  className="btn-base justify-center border border-border bg-surface text-ink hover:bg-surface-muted button-sm"
+                >
                   <FontAwesomeIcon icon={Icons.phone} className="h-3 w-3" />
-                  <span>{order.phone}</span>
+                  <span>Call</span>
                 </a>
+                {messengerUrl && (
+                  <a
+                    href={messengerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-base justify-center border border-border bg-surface text-ink hover:bg-surface-muted button-sm"
+                  >
+                    <FontAwesomeIcon icon={Icons.messenger} className="h-3 w-3 text-blue-600" />
+                    <span>Messenger</span>
+                  </a>
+                )}
               </div>
+            </div>
+          </div>
 
-              <div>
-                <span className="caption-5 text-muted block">Delivery Area:</span>
-                <span className="font-semibold text-ink">{order.area}</span>
-              </div>
+          {/* Delivery */}
+          <div className="order-3 bg-surface rounded-2xl border border-border p-4 shadow-xs flex flex-col gap-3">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="title-3 font-bold text-ink flex items-center gap-2">
+                <FontAwesomeIcon icon={Icons.delivery} className="h-3.5 w-3.5 text-quantum" />
+                <span>Delivery</span>
+              </h3>
+              <span className="caption-5 rounded-full bg-blue-50 px-2 py-1 font-semibold text-blue-700">
+                {order.area === 'Inside Dhaka' ? '1–2 days' : '2–4 days'}
+              </span>
+            </div>
 
+            <div>
+              <span className="caption-5 text-muted block">Delivery address</span>
+              <p className="caption-3 mt-1 rounded-lg border border-border bg-surface-alt p-2.5 leading-relaxed text-slate-700">
+                {order.address}, {order.area}
+              </p>
+            </div>
+
+            {order.note && (
               <div>
-                <span className="caption-5 text-muted block">Full Address:</span>
-                <p className="caption-3 text-slate-700 mt-0.5 leading-relaxed bg-surface-alt p-2.5 rounded-lg border border-border">
-                  {order.address}
+                <span className="caption-5 text-muted block">Customer note</span>
+                <p className="caption-4 mt-1 rounded-lg border border-amber-200 bg-amber-50/70 p-2.5 italic text-slate-700">
+                  {order.note}
                 </p>
               </div>
+            )}
 
-              {order.note && (
-                <div>
-                  <span className="caption-5 text-muted block">Customer Order Note:</span>
-                  <p className="caption-3 text-slate-700 italic mt-0.5 bg-amber-50/70 p-2.5 rounded-lg border border-amber-200">
-                    "{order.note}"
-                  </p>
-                </div>
-              )}
+            <div className="border-t border-border pt-3">
+              <label htmlFor="order-courier" className="caption-5 mb-1 block font-semibold text-muted">Courier</label>
+              <input
+                id="order-courier"
+                type="text"
+                list="order-courier-options"
+                maxLength={80}
+                value={courier}
+                onChange={(event) => setCourier(event.target.value)}
+                className="h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-ink focus:border-quantum focus:outline-none focus:ring-1 focus:ring-quantum"
+                placeholder="Select or enter courier"
+              />
+              <datalist id="order-courier-options">
+                <option value="Pathao" />
+                <option value="Steadfast" />
+                <option value="RedX" />
+                <option value="Paperfly" />
+                <option value="eCourier" />
+              </datalist>
             </div>
+
+            <div>
+              <label htmlFor="order-tracking-number" className="caption-5 mb-1 block font-semibold text-muted">Tracking number</label>
+              <input
+                id="order-tracking-number"
+                type="text"
+                maxLength={120}
+                value={trackingNumber}
+                onChange={(event) => setTrackingNumber(event.target.value)}
+                placeholder="Add after dispatch"
+                className="h-10 w-full rounded-lg border border-border bg-surface px-3 text-sm text-ink placeholder:text-muted focus:border-quantum focus:outline-none focus:ring-1 focus:ring-quantum"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveDelivery}
+              disabled={deliverySaving || (courier === (order.courier || '') && trackingNumber === (order.trackingNumber || ''))}
+              className="btn-base bg-surface border border-border text-ink hover:bg-surface-muted button-sm w-full justify-center font-semibold disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {deliverySaving ? 'Saving…' : 'Save delivery details'}
+            </button>
           </div>
         </div>
       </div>

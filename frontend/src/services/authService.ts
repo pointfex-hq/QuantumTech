@@ -1,13 +1,10 @@
 import { AdminSession } from '../types';
 import { getItem, setItem, removeItem, STORAGE_KEYS } from '../utilities/storage';
-import { api, ApiError, isBackendConnected, refreshAdminCatalog, refreshAdminPromotions, setAdminToken } from './backend';
+import { api, ApiError, refreshAdminCatalog, refreshAdminPromotions, reportBackendError, setAdminToken } from './backend';
 
 const FAILED_ATTEMPTS_KEY = 'qt_admin_failed_attempts';
 const LOCKED_UNTIL_KEY = 'qt_admin_locked_until';
 const REMEMBERED_EMAIL_KEY = 'qt_admin_remembered_email';
-const MAX_ATTEMPTS = 5;
-const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes lockout
-
 export const authService = {
   getSession(): AdminSession | null {
     const session = getItem<AdminSession | null>(STORAGE_KEYS.ADMIN_SESSION, null);
@@ -42,7 +39,14 @@ export const authService = {
   },
 
   acceptLogin(
-    result: { token: string; email: string; name: string; role: string },
+    result: {
+      token: string;
+      email: string;
+      name: string;
+      role: string;
+      profileImageUrl?: string | null;
+      emailVerified?: boolean;
+    },
     rememberMe: boolean = true
   ): AdminSession {
     setAdminToken(result.token);
@@ -52,6 +56,8 @@ export const authService = {
       role: result.role === 'Staff' ? 'Staff' : 'Owner',
       loginTime: Date.now(),
       rememberMe,
+      profileImageUrl: result.profileImageUrl || undefined,
+      emailVerified: result.emailVerified,
     };
     setItem(STORAGE_KEYS.ADMIN_SESSION, session);
     setItem(FAILED_ATTEMPTS_KEY, 0);
@@ -65,8 +71,14 @@ export const authService = {
     emailOrPassword: string,
     passwordArg?: string,
     rememberMe: boolean = true
-  ): Promise<{ success: boolean; session?: AdminSession; error?: string; isLocked?: boolean }> {
-    const now = Date.now();
+  ): Promise<{
+    success: boolean;
+    session?: AdminSession;
+    error?: string;
+    isLocked?: boolean;
+    requiresCode?: boolean;
+    challengeToken?: string;
+  }> {
     const { isLocked, lockTimeRemaining } = this.getLockoutState();
 
     if (isLocked) {
@@ -96,12 +108,26 @@ export const authService = {
     }
 
     try {
-      const result = await api<{ token: string; email: string; name: string; role: string }>('/api/auth/login', {
+      const result = await api<{
+        token: string | null;
+        email: string;
+        name: string;
+        role: string;
+        profileImageUrl?: string | null;
+        emailVerified?: boolean;
+        requiresCode?: boolean;
+        challengeToken?: string | null;
+      }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password, rememberMe }),
       });
-      const session = this.acceptLogin(result, rememberMe);
-      await Promise.all([refreshAdminCatalog(), refreshAdminPromotions()]).catch(() => undefined);
+      if (result.requiresCode) {
+        if (!result.challengeToken) throw new Error('The server did not create a sign-in challenge.');
+        return { success: false, requiresCode: true, challengeToken: result.challengeToken };
+      }
+      if (!result.token) throw new Error('The server did not return an administrator session.');
+      const session = this.acceptLogin({ ...result, token: result.token }, rememberMe);
+      await Promise.all([refreshAdminCatalog(), refreshAdminPromotions()]).catch(reportBackendError);
       return { success: true, session };
     } catch (error) {
       if (error instanceof ApiError) {
@@ -111,29 +137,38 @@ export const authService = {
       }
       return {
         success: false,
-        error: 'Unable to reach the authentication service. Please try again.',
+        error: error instanceof Error ? error.message : 'Unable to reach the authentication service. Please try again.',
       };
     }
+  },
 
-    // Handle failed login attempt
-    const prevAttempts = getItem<number>(FAILED_ATTEMPTS_KEY, 0);
-    const newAttempts = prevAttempts + 1;
-    setItem(FAILED_ATTEMPTS_KEY, newAttempts);
-
-    if (newAttempts >= MAX_ATTEMPTS) {
-      const lockedUntil = now + LOCKOUT_DURATION_MS;
-      setItem(LOCKED_UNTIL_KEY, lockedUntil);
+  async verifyLoginCode(
+    challengeToken: string,
+    code: string,
+    rememberMe: boolean = true
+  ): Promise<{ success: boolean; session?: AdminSession; error?: string }> {
+    try {
+      const result = await api<{
+        token: string;
+        email: string;
+        name: string;
+        role: string;
+        profileImageUrl?: string | null;
+        emailVerified?: boolean;
+      }>('/api/auth/verify-admin-login-code', {
+        method: 'POST',
+        body: JSON.stringify({ challengeToken, code }),
+      });
+      if (!result.token) throw new Error('The server did not return an administrator session.');
+      const session = this.acceptLogin({ ...result, token: result.token }, rememberMe);
+      await Promise.all([refreshAdminCatalog(), refreshAdminPromotions()]).catch(reportBackendError);
+      return { success: true, session };
+    } catch (error) {
       return {
         success: false,
-        isLocked: true,
-        error: 'Too many incorrect attempts. Admin portal has been locked for 15 minutes.',
+        error: error instanceof Error ? error.message : 'Failed to verify sign-in code.',
       };
     }
-
-    return {
-      success: false,
-      error: `Invalid credentials. ${MAX_ATTEMPTS - newAttempts} attempt(s) remaining before lockout.`,
-    };
   },
 
   logout(): void {

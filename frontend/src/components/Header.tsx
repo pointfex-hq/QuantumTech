@@ -7,6 +7,8 @@ import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
 import { Icons } from '../utilities/icons';
 import { categoryService } from '../services/categoryService';
+import { promotionService } from '../services/promotionService';
+import { settingsService } from '../services/settingsService';
 import logoIcon from '../assets/brand/logo-icon.png';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -20,6 +22,8 @@ export const Header: React.FC = () => {
   const [categories, setCategories] = useState(() => 
     categoryService.getCategories().filter(c => c.status === 'Visible')
   );
+  const [activeCampaigns, setActiveCampaigns] = useState(() => promotionService.getActiveCampaigns());
+  const [storeSettings, setStoreSettings] = useState(() => settingsService.getSettings());
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -28,6 +32,18 @@ export const Header: React.FC = () => {
     };
     window.addEventListener('quantum_categories_updated', handleSync);
     return () => window.removeEventListener('quantum_categories_updated', handleSync);
+  }, []);
+
+  useEffect(() => {
+    const handleCampaignSync = () => setActiveCampaigns(promotionService.getActiveCampaigns());
+    window.addEventListener('quantum_campaigns_updated', handleCampaignSync);
+    return () => window.removeEventListener('quantum_campaigns_updated', handleCampaignSync);
+  }, []);
+
+  useEffect(() => {
+    const handleSettingsSync = () => setStoreSettings(settingsService.getSettings());
+    window.addEventListener('quantum_settings_updated', handleSettingsSync);
+    return () => window.removeEventListener('quantum_settings_updated', handleSettingsSync);
   }, []);
 
   const toggleLanguage = () => {
@@ -43,13 +59,19 @@ export const Header: React.FC = () => {
 
   // Lock body scroll when mobile menu drawer is open
   useEffect(() => {
+    const closeMenuOnDesktop = () => {
+      if (window.innerWidth >= 1024) setMobileMenuOpen(false);
+    };
+
     if (mobileMenuOpen) {
       document.body.style.overflow = 'hidden';
+      window.addEventListener('resize', closeMenuOnDesktop);
     } else {
       document.body.style.overflow = '';
     }
     return () => {
       document.body.style.overflow = '';
+      window.removeEventListener('resize', closeMenuOnDesktop);
     };
   }, [mobileMenuOpen]);
 
@@ -95,9 +117,155 @@ export const Header: React.FC = () => {
     }
   };
 
+  const latestOffersCampaign =
+    activeCampaigns.find((campaign) => campaign.bannerPosition === 'featured') || activeCampaigns[0];
+  const flashDealsCampaign =
+    activeCampaigns.find((campaign) => campaign.bannerPosition === 'middle') || latestOffersCampaign;
+  const latestOffersPath = latestOffersCampaign?.landingPageSlug
+    ? `/campaign/${latestOffersCampaign.landingPageSlug}`
+    : '/shop';
+  const flashDealsPath = flashDealsCampaign?.landingPageSlug
+    ? `/campaign/${flashDealsCampaign.landingPageSlug}`
+    : '/shop';
+
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b border-border bg-surface/95 backdrop-blur-md">
+      <header className="sticky top-0 z-40 hidden w-full shadow-sm lg:block">
+        <div className="bg-[#050B18] text-slate-300">
+          <div className="mx-auto flex h-8 max-w-7xl items-center justify-center gap-8 px-6 text-[11px] font-medium">
+            <span>
+              {language === 'bn' ? 'যাচাইকৃত পণ্য, পাঠানোর আগে পরীক্ষা করা হয়' : 'Genuine products, checked before dispatch'}
+            </span>
+            <span className="hidden border-l border-slate-700 pl-8 sm:inline">
+              {language === 'bn' ? 'ক্যাশ অন ডেলিভারি সুবিধা' : 'Cash on Delivery available'}
+            </span>
+            <span className="hidden border-l border-slate-700 pl-8 md:inline">
+              {language === 'bn' ? 'সারাদেশে ডেলিভারি' : 'Delivery across Bangladesh'}
+            </span>
+          </div>
+        </div>
+
+        <div className="bg-[#071B3E] text-white">
+          <div className="mx-auto flex h-[76px] max-w-7xl items-center gap-5 px-6">
+            <Link to="/" className="flex min-w-[170px] shrink-0 items-center gap-2.5">
+              <img src={storeSettings.storeLogoUrl || logoIcon} alt="" className="h-10 w-10 object-contain" />
+              <span className="text-xl font-bold tracking-tight text-white">
+                {storeSettings.storeName}
+              </span>
+            </Link>
+
+            <div className="min-w-0 flex-1">
+              <SearchBar />
+            </div>
+
+            <nav className="hidden shrink-0 items-center gap-4 xl:flex" aria-label="Store shortcuts">
+              <Link to={latestOffersPath} className="flex items-center gap-2 text-white hover:text-blue-300">
+                <FontAwesomeIcon icon={Icons.gift} className="h-5 w-5 text-blue-500" />
+                <span className="flex flex-col">
+                  <span className="text-sm font-semibold">{language === 'bn' ? 'অফার' : 'Offers'}</span>
+                  <span className="text-[11px] text-slate-400">{language === 'bn' ? 'সর্বশেষ অফার' : 'Latest Offers'}</span>
+                </span>
+              </Link>
+              <Link to={flashDealsPath} className="flex items-center gap-2 text-white hover:text-blue-300">
+                <FontAwesomeIcon icon={Icons.lightning} className="h-5 w-5 text-blue-500" />
+                <span className="flex flex-col">
+                  <span className="text-sm font-semibold">{language === 'bn' ? 'ফ্ল্যাশ ডিল' : 'Flash Deals'}</span>
+                  <span className="text-[11px] text-slate-400">{language === 'bn' ? 'বিশেষ ডিল' : 'Special Deals'}</span>
+                </span>
+              </Link>
+            </nav>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <ThemeToggle
+                variant="icon"
+                tone="inverse"
+                className="h-10 w-10 min-h-[40px] min-w-[40px] border-slate-700 bg-transparent shadow-none hover:bg-white/10"
+              />
+              <button
+                type="button"
+                onClick={toggleLanguage}
+                className="hidden h-10 min-h-[40px] items-center justify-center rounded-lg px-2 text-xs font-semibold text-slate-200 hover:bg-white/10 xs:flex"
+                aria-label={`Switch language: ${language === 'en' ? 'Bangla' : 'English'}`}
+              >
+                {language === 'en' ? 'EN / বাং' : 'বাং / EN'}
+              </button>
+              <Link
+                to="/account"
+                className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 py-1.5 text-white hover:bg-white/10"
+                aria-label={t.nav.account}
+                title={t.nav.account}
+                data-testid="desktop-account-link"
+              >
+                <FontAwesomeIcon icon={Icons.user} className="h-4 w-4 text-blue-500" />
+                <span className="hidden flex-col xl:flex">
+                  <span className="text-sm font-semibold">{language === 'bn' ? 'অ্যাকাউন্ট' : 'Account'}</span>
+                  <span className="text-[11px] text-slate-400">{language === 'bn' ? 'লগইন বা নিবন্ধন' : 'Register or Login'}</span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsCartOpen(true)}
+                className="flex min-h-[40px] items-center gap-2 rounded-lg px-2.5 py-1.5 text-white hover:bg-white/10"
+                aria-label={`Shopping cart with ${totalCount} items`}
+              >
+                <FontAwesomeIcon icon={Icons.cart} className="h-5 w-5" />
+                <span className="hidden flex-col xl:flex">
+                  <span className="text-sm font-semibold">{t.header.cart}</span>
+                  <span className="text-[11px] text-slate-400">
+                    {language === 'bn' ? `${totalCount} টি পণ্য` : `${totalCount} ${totalCount === 1 ? 'item' : 'items'}`}
+                  </span>
+                </span>
+                {totalCount > 0 && (
+                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-quantum px-1 text-[11px] font-bold text-white xl:hidden">
+                    {totalCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-b border-slate-200 bg-white dark:border-border dark:bg-surface">
+          <div className="mx-auto max-w-7xl px-6">
+            <nav className="flex h-11 items-center gap-1 overflow-x-auto whitespace-nowrap" aria-label="Product categories">
+              <NavLink
+                to="/shop"
+                className={({ isActive }) =>
+                  `shrink-0 px-3 py-2 text-sm font-semibold transition-colors ${
+                    isActive ? 'text-quantum' : 'text-slate-800 hover:text-quantum dark:text-slate-200'
+                  }`
+                }
+              >
+                {t.nav.shop}
+              </NavLink>
+              {categories.map((category) => (
+                <NavLink
+                  key={category.id}
+                  to={`/category/${category.slug}`}
+                  className={({ isActive }) =>
+                    `shrink-0 px-3 py-2 text-sm font-medium transition-colors ${
+                      isActive ? 'text-quantum' : 'text-slate-800 hover:text-quantum dark:text-slate-200'
+                    }`
+                  }
+                >
+                  {language === 'bn' ? category.nameBn : category.nameEn}
+                </NavLink>
+              ))}
+              <Link to="/track-order" className="shrink-0 px-3 py-2 text-sm font-medium text-slate-800 hover:text-quantum dark:text-slate-200">
+                {t.nav.trackOrder}
+              </Link>
+              <Link to={latestOffersPath} className="shrink-0 px-3 py-2 text-sm font-medium text-slate-800 hover:text-quantum dark:text-slate-200">
+                {language === 'bn' ? 'সর্বশেষ অফার' : 'Latest Offers'}
+              </Link>
+              <Link to={flashDealsPath} className="shrink-0 px-3 py-2 text-sm font-medium text-slate-800 hover:text-quantum dark:text-slate-200">
+                {language === 'bn' ? 'ফ্ল্যাশ ডিল' : 'Flash Deals'}
+              </Link>
+            </nav>
+          </div>
+        </div>
+      </header>
+
+      <header className="sticky top-0 z-40 w-full border-b border-slate-800 bg-[#071B3E] text-white backdrop-blur-md lg:hidden">
       {/* Top Announcement Bar */}
       <div className="bg-ink text-slate-200 py-1 px-3 text-[11px] sm:text-xs font-medium text-center flex items-center justify-center gap-2 border-b border-slate-800">
         <FontAwesomeIcon icon={Icons.delivery} className="text-quantum-soft h-3 w-3 flex-shrink-0" />
@@ -119,7 +287,7 @@ export const Header: React.FC = () => {
               type="button"
               data-testid="mobile-menu-toggle"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden flex h-10 w-10 sm:h-11 sm:w-11 min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-ink hover:bg-surface-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quantum"
+              className="lg:hidden flex h-10 w-10 sm:h-11 sm:w-11 min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quantum"
               aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={mobileMenuOpen}
             >
@@ -132,15 +300,15 @@ export const Header: React.FC = () => {
             {/* Brand Logo & Name */}
             <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group flex-shrink-0 min-w-0">
               <img
-                src={logoIcon}
-                alt="QuantumTech Logo"
+                src={storeSettings.storeLogoUrl || logoIcon}
+                alt={`${storeSettings.storeName} logo`}
                 className="h-7 w-7 sm:h-9 sm:w-9 md:h-10 md:w-10 object-contain flex-shrink-0 group-hover:scale-105 transition-transform"
               />
               <div className="flex flex-col">
-                <span className="text-sm sm:text-lg font-bold tracking-tight text-ink leading-none">
-                  Quantum<span className="text-quantum">Tech</span>
+                <span className="text-sm sm:text-lg font-bold tracking-tight text-white leading-none">
+                  {storeSettings.storeName}
                 </span>
-                <span className="caption-5 text-muted hidden md:block mt-0.5">
+                <span className="caption-5 hidden text-slate-400 md:block mt-0.5">
                   {language === 'bn' ? 'স্মার্ট এক্সেসরিজ' : 'Modern Accessories'}
                 </span>
               </div>
@@ -290,7 +458,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={() => setMobileSearchOpen(!mobileSearchOpen)}
-              className="md:hidden flex h-10 w-8.5 sm:h-11 sm:w-11 min-h-[40px] items-center justify-center rounded-lg text-ink hover:bg-surface-muted transition-colors active:scale-95"
+              className="md:hidden flex h-10 w-8.5 sm:h-11 sm:w-11 min-h-[40px] items-center justify-center rounded-lg text-slate-200 transition-colors hover:bg-white/10 active:scale-95"
               aria-label="Search products"
             >
               <FontAwesomeIcon icon={Icons.search} className="h-4 w-4" />
@@ -299,20 +467,21 @@ export const Header: React.FC = () => {
             {/* Theme Toggle (Light / Dark mode) - VISIBLE ON ALL SCREENS */}
             <ThemeToggle
               variant="icon"
-              className="h-10 w-8.5 sm:w-11 sm:h-11 min-h-[40px]"
+              tone="inverse"
+              className="h-10 w-8.5 border-slate-700 bg-slate-800 shadow-none hover:bg-slate-700 sm:w-11 sm:h-11 min-h-[40px]"
             />
 
             {/* Language Switcher (40px min touch target) */}
             <button
               type="button"
               onClick={toggleLanguage}
-              className="hidden xs:flex items-center justify-center h-10 sm:h-11 min-h-[40px] px-1.5 sm:px-3 rounded-lg border border-border bg-surface hover:bg-surface-muted text-xs font-semibold text-ink transition-colors active:scale-95"
+              className="hidden xs:flex items-center justify-center h-10 sm:h-11 min-h-[40px] px-1.5 sm:px-3 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition-colors active:scale-95"
               aria-label={`Switch language: ${language === 'en' ? 'Bangla' : 'English'}`}
             >
               <span className={language === 'en' ? 'text-quantum font-bold' : 'text-muted'}>
                 EN
               </span>
-              <span className="text-border-dark mx-0.5">/</span>
+              <span className="text-slate-500 mx-0.5">/</span>
               <span className={language === 'bn' ? 'text-quantum font-bold' : 'text-muted'}>
                 বাং
               </span>
@@ -321,7 +490,7 @@ export const Header: React.FC = () => {
             {/* Customer account entry point */}
             <Link
               to="/account"
-              className="hidden md:flex h-10 sm:h-11 min-h-[40px] items-center justify-center gap-2 px-2.5 sm:px-3 rounded-lg border border-border bg-surface text-ink hover:border-quantum/40 hover:text-quantum transition-colors active:scale-95"
+              className="hidden md:flex h-10 sm:h-11 min-h-[40px] items-center justify-center gap-2 px-2.5 sm:px-3 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 transition-colors hover:border-blue-400 hover:bg-slate-700 hover:text-white active:scale-95"
               aria-label={t.nav.account}
               title={t.nav.account}
               data-testid="desktop-account-link"
@@ -354,7 +523,7 @@ export const Header: React.FC = () => {
 
         {/* Compact Mobile Search Dropdown */}
         {mobileSearchOpen && (
-          <div className="md:hidden pb-3 pt-1 border-t border-border animate-fadeIn">
+          <div className="md:hidden pb-3 pt-1 border-t border-slate-700 animate-fadeIn">
             <SearchBar autoFocus onSearch={() => setMobileSearchOpen(false)} />
           </div>
         )}
@@ -390,13 +559,13 @@ export const Header: React.FC = () => {
                 className="flex items-center gap-2 group flex-shrink-0 min-w-0"
               >
                 <img
-                  src={logoIcon}
-                  alt="QuantumTech Logo"
+                  src={storeSettings.storeLogoUrl || logoIcon}
+                  alt={`${storeSettings.storeName} logo`}
                   className="h-8 w-8 object-contain flex-shrink-0 group-hover:scale-105 transition-transform"
                 />
                 <div className="flex flex-col min-w-0">
                   <span className="text-base font-bold tracking-tight text-ink leading-none whitespace-nowrap">
-                    Quantum<span className="text-quantum">Tech</span>
+                    {storeSettings.storeName}
                   </span>
                   <span className="caption-5 text-muted mt-0.5">
                     {language === 'bn' ? 'স্মার্ট এক্সেসরিজ' : 'Modern Accessories'}
@@ -467,6 +636,24 @@ export const Header: React.FC = () => {
                   <FontAwesomeIcon icon={Icons.category} className="h-4 w-4" />
                   <span>{t.nav.shop}</span>
                 </NavLink>
+
+                <Link
+                  to={latestOffersPath}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink transition-all hover:bg-surface-muted hover:text-quantum"
+                >
+                  <FontAwesomeIcon icon={Icons.gift} className="h-4 w-4" />
+                  <span>{language === 'bn' ? 'সর্বশেষ অফার' : 'Latest Offers'}</span>
+                </Link>
+
+                <Link
+                  to={flashDealsPath}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink transition-all hover:bg-surface-muted hover:text-quantum"
+                >
+                  <FontAwesomeIcon icon={Icons.lightning} className="h-4 w-4" />
+                  <span>{language === 'bn' ? 'ফ্ল্যাশ ডিল' : 'Flash Deals'}</span>
+                </Link>
 
                 <NavLink
                   to="/cart"

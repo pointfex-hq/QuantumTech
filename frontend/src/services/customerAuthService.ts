@@ -107,6 +107,7 @@ export const customerAuthService = {
         address: profile.address,
       });
     }
+    window.dispatchEvent(new Event('quantum_customer_auth_updated'));
     return profile;
   },
 
@@ -129,6 +130,7 @@ export const customerAuthService = {
         phone: response.profile.phone,
       });
     }
+    window.dispatchEvent(new Event('quantum_customer_auth_updated'));
     return response.profile;
   },
 

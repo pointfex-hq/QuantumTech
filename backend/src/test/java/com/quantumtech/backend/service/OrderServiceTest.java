@@ -2,6 +2,8 @@ package com.quantumtech.backend.service;
 
 import com.quantumtech.backend.dto.CartQuote;
 import com.quantumtech.backend.dto.CreateOrderRequest;
+import com.quantumtech.backend.dto.OrderDeliveryRequest;
+import com.quantumtech.backend.dto.OrderInternalNoteRequest;
 import com.quantumtech.backend.dto.OrderStatusRequest;
 import com.quantumtech.backend.exception.ApiException;
 import com.quantumtech.backend.model.Order;
@@ -411,6 +413,55 @@ class OrderServiceTest {
         void unknownOrderIs404() {
             assertApiError(HttpStatus.NOT_FOUND,
                     () -> service.updateStatus("missing", new OrderStatusRequest("Confirmed", null, null)));
+        }
+    }
+
+    @Nested
+    class AdminOrderMetadata {
+        @Test
+        void savesTrimmedDeliveryMetadata() {
+            Order order = order("order-1", "Confirmed", "COD", "Pending collection");
+            when(orders.findById("order-1")).thenReturn(Optional.of(order));
+
+            Order updated = service.updateDelivery("order-1",
+                    new OrderDeliveryRequest("  Pathao  ", "  TRK-123  "));
+
+            assertEquals("Pathao", updated.getCourier());
+            assertEquals("TRK-123", updated.getTrackingNumber());
+            assertNotNull(updated.getUpdatedAt());
+            verify(mongo).findAndReplace(any(Query.class), same(order));
+        }
+
+        @Test
+        void blankDeliveryMetadataCanBeCleared() {
+            Order order = order("order-1", "Shipped", "COD", "Pending collection");
+            order.setCourier("Pathao");
+            order.setTrackingNumber("TRK-123");
+            when(orders.findById("order-1")).thenReturn(Optional.of(order));
+
+            Order updated = service.updateDelivery("order-1", new OrderDeliveryRequest("", "  "));
+
+            assertNull(updated.getCourier());
+            assertNull(updated.getTrackingNumber());
+        }
+
+        @Test
+        void savesTrimmedInternalNoteWithoutChangingCustomerNote() {
+            Order order = order("order-1", "Pending", "COD", "Pending collection");
+            order.setNote("Leave at reception");
+            when(orders.findById("order-1")).thenReturn(Optional.of(order));
+
+            Order updated = service.updateInternalNote("order-1",
+                    new OrderInternalNoteRequest("  Call before delivery  "));
+
+            assertEquals("Call before delivery", updated.getInternalNote());
+            assertEquals("Leave at reception", updated.getNote());
+        }
+
+        @Test
+        void unknownOrderCannotBeUpdated() {
+            assertApiError(HttpStatus.NOT_FOUND,
+                    () -> service.updateInternalNote("missing", new OrderInternalNoteRequest("Private note")));
         }
     }
 

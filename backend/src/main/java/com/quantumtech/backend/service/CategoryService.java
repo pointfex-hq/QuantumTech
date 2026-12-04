@@ -11,6 +11,9 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -55,6 +58,7 @@ public class CategoryService {
                 || category.getNameBn() == null || category.getNameBn().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "English and Bangla names are required");
         }
+        validateParent(category);
         if (category.getSlug() == null || category.getSlug().isBlank()) {
             String slug = Normalizer.normalize(category.getNameEn(), Normalizer.Form.NFD)
                     .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
@@ -65,10 +69,23 @@ public class CategoryService {
         }
         if (category.getId() == null) category.setId(UUID.randomUUID().toString());
         if (category.getStatus() == null) category.setStatus("Visible");
+        if (category.getTags() == null) category.setTags(List.of());
+        category.setTags(category.getTags().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(tag -> !tag.isEmpty())
+                .distinct()
+                .toList());
         return categories.save(category);
     }
 
     public void delete(String id) {
+        boolean hasChildCategories = categories.findAll().stream()
+                .anyMatch(category -> id.equals(category.getParentId()));
+        if (hasChildCategories) {
+            throw new ApiException(HttpStatus.CONFLICT,
+                    "Cannot delete category: move or delete its child categories first");
+        }
         long count = products.findAll().stream()
                 .filter(p -> id.equals(p.getCategoryId()) && !"Deleted".equals(p.getStatus()))
                 .count();
@@ -105,5 +122,18 @@ public class CategoryService {
                 category.getId().equals(product.getCategoryId())
                         && !"Deleted".equals(product.getStatus())
                         && !ProductService.isLegacySeedProduct(product));
+    }
+
+    private void validateParent(Category category) {
+        String parentId = category.getParentId();
+        Set<String> visited = new HashSet<>();
+        while (parentId != null && !parentId.isBlank()) {
+            if (parentId.equals(category.getId()) || !visited.add(parentId)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Category hierarchy cannot contain a cycle");
+            }
+            Category parent = categories.findById(parentId)
+                    .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Parent category not found"));
+            parentId = parent.getParentId();
+        }
     }
 }

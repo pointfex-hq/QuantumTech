@@ -41,11 +41,12 @@ public class SecurityConfig {
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/auth/login", "/api/auth/universal-login", "/api/auth/forgot-password",
-                                "/api/auth/reset-password", "/api/auth/customer/register",
+                                "/api/auth/reset-password", "/api/auth/verify-admin-login-code",
+                                "/api/auth/verify-email-change", "/api/auth/customer/register",
                                 "/api/auth/customer/login", "/api/auth/customer/forgot-password",
                                 "/api/auth/customer/verify-reset-otp",
                                 "/api/auth/customer/reset-password").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**",
+                        .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**", "/api/brands", "/api/brands/**",
                                 "/api/settings", "/api/reviews/**", "/api/orders/track",
                                 "/api/payments/methods",
                                 "/api/campaigns/**", "/api/promotions/popups/**",

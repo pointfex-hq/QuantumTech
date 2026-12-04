@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Checkout payment option shown to customers.
  *
- * @param available      false when the store has not configured a receiving number yet
+ * @param available      false when the method is disabled or its receiving number is missing
  * @param requiresTrxId  true for bKash/Nagad: checkout must include trxId and senderNumber
  * @param merchantNumber number the customer sends money to (null for COD)
  */

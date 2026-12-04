@@ -6,6 +6,13 @@ import { syncProduct } from './backend';
 
 const seedProductSlugs = new Map(seedProducts.map((product) => [product.id, product.slug]));
 
+export function getProductBrand(product: Pick<Product, 'specifications'>): string | undefined {
+  const brand = Object.entries(product.specifications || {}).find(
+    ([key, value]) => /brand|manufacturer/i.test(key) && typeof value === 'string' && value.trim()
+  )?.[1]?.trim();
+  return brand || undefined;
+}
+
 export function isSeedCatalogProduct(product: Pick<Product, 'id' | 'slug' | 'isSeedData'>): boolean {
   return product.isSeedData === true || seedProductSlugs.get(product.id) === product.slug;
 }
@@ -143,6 +150,7 @@ export const productService = {
       name: productData.name.trim(),
       nameBn: productData.nameBn?.trim() || productData.name.trim(),
       slug,
+      sku: productData.sku?.trim() || undefined,
       categoryId: productData.categoryId,
       categoryName: cat?.nameEn || productData.categoryName || 'Accessories',
       categoryNameBn: cat?.nameBn || productData.categoryNameBn || 'এক্সেসরিজ',
@@ -283,8 +291,16 @@ export const productService = {
       const tags = (p.tags || []).map(t => t.toLowerCase()).join(' ');
       const desc = (p.description || '').toLowerCase();
       const descBn = (p.descriptionBn || '').toLowerCase();
+      const specifications = Object.entries(p.specifications || {})
+        .flatMap(([key, value]) => [key, value])
+        .join(' ')
+        .toLowerCase();
+      const specificationsBn = Object.entries(p.specificationsBn || {})
+        .flatMap(([key, value]) => [key, value])
+        .join(' ')
+        .toLowerCase();
 
-      const combinedText = `${name} ${nameBn} ${cat} ${catBn} ${tags} ${desc} ${descBn}`;
+      const combinedText = `${name} ${nameBn} ${cat} ${catBn} ${tags} ${desc} ${descBn} ${specifications} ${specificationsBn}`;
 
       // All search terms must match somewhere in product data
       return terms.every(term => combinedText.includes(term));

@@ -26,14 +26,18 @@ public class JwtService {
     }
 
     public String generateToken(String email, String role) {
+        return generateToken(email, role, null);
+    }
+
+    public String generateToken(String email, String role, String sessionId) {
         Instant now = Instant.now();
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(email)
                 .claim("role", role)
                 .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusMillis(expirationMs)))
-                .signWith(key)
-                .compact();
+                .expiration(Date.from(now.plusMillis(expirationMs)));
+        if (sessionId != null) builder.claim("sid", sessionId);
+        return builder.signWith(key).compact();
     }
 
     public String extractEmail(String token) {
@@ -45,6 +49,15 @@ public class JwtService {
         String role = Jwts.parser().verifyWith(key).build()
                 .parseSignedClaims(token).getPayload().get("role", String.class);
         return role == null ? "ADMIN" : role;
+    }
+
+    public String extractSessionId(String token) {
+        return Jwts.parser().verifyWith(key).build()
+                .parseSignedClaims(token).getPayload().get("sid", String.class);
+    }
+
+    public long getExpirationMs() {
+        return expirationMs;
     }
 
     public boolean isValid(String token) {

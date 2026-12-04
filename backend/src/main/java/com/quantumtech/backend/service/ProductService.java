@@ -122,6 +122,7 @@ public class ProductService {
         List<String> terms = Arrays.stream(clean.split("\\s+")).toList();
         return publicProducts().stream().filter(product -> {
             String combined = (product.getName() + " " + product.getNameBn() + " "
+                    + Optional.ofNullable(product.getSku()).orElse("") + " "
                     + product.getCategoryName() + " " + product.getCategoryNameBn() + " "
                     + product.getDescription() + " " + product.getDescriptionBn() + " "
                     + String.join(" ", Optional.ofNullable(product.getTags()).orElse(List.of())))

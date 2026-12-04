@@ -2,7 +2,7 @@ import { Review, ReviewStats } from '../types';
 import { getItem, setItem, STORAGE_KEYS } from '../utilities/storage';
 import { orderService } from './orderService';
 import { productService } from './productService';
-import { api, isBackendConnected, syncReviewDelete, syncReviewModerate } from './backend';
+import { api, isBackendConnected, syncReviewDelete, syncReviewModerate, syncReviewReply } from './backend';
 
 const legacyDemoReviewIds = new Set(['rev-01', 'rev-02', 'rev-03', 'rev-04']);
 
@@ -220,6 +220,17 @@ export const reviewService = {
       review.updatedAt = new Date().toISOString();
       setItem(STORAGE_KEYS.REVIEWS, all);
 
+      window.dispatchEvent(new Event('quantum_reviews_updated'));
+    }
+  },
+
+  async replyToReview(id: string, reply: string, _moderator: string = 'Admin'): Promise<void> {
+    const updated = await syncReviewReply(id, reply);
+    const all = this.getAllReviewsAdmin();
+    const index = all.findIndex((review) => review.id === id);
+    if (index >= 0) {
+      all[index] = updated;
+      setItem(STORAGE_KEYS.REVIEWS, all);
       window.dispatchEvent(new Event('quantum_reviews_updated'));
     }
   },

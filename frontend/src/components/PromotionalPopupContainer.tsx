@@ -22,11 +22,13 @@ export const PromotionalPopupContainer: React.FC = () => {
   const [product, setProduct] = useState<Product | null>(null);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterSubmitted, setNewsletterSubmitted] = useState(false);
+  const [dontShowAgain, setDontShowAgain] = useState(false);
 
   useEffect(() => {
     // Reset state on route change
     setIsOpen(false);
     setPopup(null);
+    setDontShowAgain(false);
 
     const pathname = location.pathname;
     // Strict Safety: Never show popups on checkout, order confirmation, or admin
@@ -148,7 +150,10 @@ export const PromotionalPopupContainer: React.FC = () => {
 
   const handleClose = () => {
     if (popup) {
-      promotionService.recordPopupDismissal(popup.id, popup.frequency);
+      promotionService.recordPopupDismissal(
+        popup.id,
+        dontShowAgain ? 'once_until_closed' : popup.frequency
+      );
       promotionService.trackEvent('popup_close', {
         popupId: popup.id,
         campaignId: popup.campaignId,
@@ -163,7 +168,10 @@ export const PromotionalPopupContainer: React.FC = () => {
         popupId: popup.id,
         campaignId: popup.campaignId,
       });
-      promotionService.recordPopupDismissal(popup.id, popup.frequency);
+      promotionService.recordPopupDismissal(
+        popup.id,
+        dontShowAgain ? 'once_until_closed' : popup.frequency
+      );
     }
     setIsOpen(false);
     navigate(destination);
@@ -178,7 +186,10 @@ export const PromotionalPopupContainer: React.FC = () => {
           popupId: popup.id,
           productId: product.id,
         });
-        promotionService.recordPopupDismissal(popup.id, popup.frequency);
+        promotionService.recordPopupDismissal(
+          popup.id,
+          dontShowAgain ? 'once_until_closed' : popup.frequency
+        );
       }
       setIsOpen(false);
     }
@@ -591,6 +602,17 @@ export const PromotionalPopupContainer: React.FC = () => {
               </button>
             </div>
           </div>
+        )}
+        {popup.showDontShowAgain && (
+          <label className="flex cursor-pointer items-center gap-2 border-t border-border/70 px-4 py-3 text-xs text-muted">
+            <input
+              type="checkbox"
+              checked={dontShowAgain}
+              onChange={(event) => setDontShowAgain(event.target.checked)}
+              className="rounded border-border text-quantum focus:ring-quantum"
+            />
+            {language === 'bn' ? 'এটি আর দেখাবেন না' : 'Don’t show this again'}
+          </label>
         )}
       </div>
     </div>

@@ -57,6 +57,7 @@ export interface PromotionalPopup {
   excludedPages: string[];
   showOnDesktop: boolean;
   showOnMobile: boolean;
+  showDontShowAgain?: boolean;
   showForNewVisitors: boolean;
   showForReturningVisitors: boolean;
   startDate?: string;

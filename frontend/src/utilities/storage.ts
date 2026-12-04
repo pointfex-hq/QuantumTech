@@ -5,6 +5,7 @@ export const STORAGE_KEYS = {
   PRODUCTS: 'qt_products',
   SEED_CATALOG_ACTIVE: 'qt_seed_catalog_active',
   CATEGORIES: 'qt_categories',
+  BRANDS: 'qt_brands',
   REVIEWS: 'qt_reviews',
   SETTINGS: 'qt_settings',
   RECENT_SEARCHES: 'qt_recent_searches',

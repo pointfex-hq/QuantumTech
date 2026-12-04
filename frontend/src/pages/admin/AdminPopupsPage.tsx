@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { PromotionalPopup, PopupLayoutType, PopupTriggerType, PopupFrequencyType } from '../../types';
 import { promotionService } from '../../services/promotionService';
@@ -19,6 +20,7 @@ const LAYOUTS: { label: string; value: PopupLayoutType; description: string }[] 
 
 export const AdminPopupsPage: React.FC = () => {
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [popups, setPopups] = useState<PromotionalPopup[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPopup, setEditingPopup] = useState<PromotionalPopup | null>(null);
@@ -43,6 +45,7 @@ export const AdminPopupsPage: React.FC = () => {
   const [targetPages, setTargetPages] = useState('all');
   const [showOnDesktop, setShowOnDesktop] = useState(true);
   const [showOnMobile, setShowOnMobile] = useState(true);
+  const [showDontShowAgain, setShowDontShowAgain] = useState(false);
   const [priority, setPriority] = useState<number>(10);
   const [buttonColor, setButtonColor] = useState('#0284c7');
   const [backgroundColor, setBackgroundColor] = useState('#ffffff');
@@ -77,6 +80,7 @@ export const AdminPopupsPage: React.FC = () => {
     setTargetPages('all');
     setShowOnDesktop(true);
     setShowOnMobile(true);
+    setShowDontShowAgain(false);
     setPriority(10);
     setButtonColor('#0284c7');
     setBackgroundColor('#ffffff');
@@ -102,12 +106,29 @@ export const AdminPopupsPage: React.FC = () => {
     setTargetPages(p.targetPages.join(', '));
     setShowOnDesktop(p.showOnDesktop);
     setShowOnMobile(p.showOnMobile);
+    setShowDontShowAgain(Boolean(p.showDontShowAgain));
     setPriority(p.priority);
     setButtonColor(p.buttonColor || '#0284c7');
     setBackgroundColor(p.backgroundColor || '#ffffff');
     setTextColor(p.textColor || '#0f172a');
     setIsModalOpen(true);
   };
+
+  useEffect(() => {
+    const newRequest = searchParams.get('new');
+    if (newRequest === '1' || newRequest === 'entry') {
+      openAddModal();
+      if (newRequest === 'entry') setInternalName('Entry Pop-up');
+      setSearchParams(new URLSearchParams(), { replace: true });
+      return;
+    }
+    const editId = searchParams.get('edit');
+    const popup = editId ? popups.find((item) => item.id === editId) : undefined;
+    if (popup) {
+      openEditModal(popup);
+      setSearchParams(new URLSearchParams(), { replace: true });
+    }
+  }, [popups, searchParams, setSearchParams]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,6 +165,7 @@ export const AdminPopupsPage: React.FC = () => {
       excludedPages: ['/checkout', '/order-confirmation'],
       showOnDesktop,
       showOnMobile,
+      showDontShowAgain,
       showForNewVisitors: true,
       showForReturningVisitors: true,
       priority: Number(priority) || 1,
@@ -493,6 +515,16 @@ export const AdminPopupsPage: React.FC = () => {
                       </div>
                     )}
                   </div>
+
+                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={showDontShowAgain}
+                      onChange={(e) => setShowDontShowAgain(e.target.checked)}
+                      className="rounded border-border text-quantum focus:ring-quantum"
+                    />
+                    Show a “Don’t show again” option to visitors
+                  </label>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>

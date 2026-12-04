@@ -3,9 +3,10 @@ import { useLanguage } from '../context/LanguageContext';
 
 interface TaglineRevealProps {
   className?: string;
+  tone?: 'light' | 'dark';
 }
 
-export const TaglineReveal: React.FC<TaglineRevealProps> = ({ className = '' }) => {
+export const TaglineReveal: React.FC<TaglineRevealProps> = ({ className = '', tone = 'light' }) => {
   const { language, t } = useLanguage();
   const sectionRef = useRef<HTMLDivElement>(null);
   const [activeWordsCount, setActiveWordsCount] = useState<number>(0);
@@ -15,6 +16,7 @@ export const TaglineReveal: React.FC<TaglineRevealProps> = ({ className = '' }) 
   const textStatement = t.taglineReveal.statement;
   const fullText = `${textLead} ${textStatement}`;
   const words = fullText.split(' ');
+  const isDark = tone === 'dark';
 
   useEffect(() => {
     // Check prefers-reduced-motion
@@ -67,7 +69,9 @@ export const TaglineReveal: React.FC<TaglineRevealProps> = ({ className = '' }) 
       aria-label="Core Brand Tagline"
     >
       <div className="max-w-[680px] mx-auto">
-        <span className="caption-3 px-3 py-1 rounded-full bg-quantum-soft text-quantum font-semibold uppercase tracking-wider mb-6 inline-block">
+        <span className={`caption-3 px-3 py-1 rounded-full font-semibold uppercase tracking-wider mb-6 inline-block ${
+          isDark ? 'bg-white/10 text-blue-200' : 'bg-quantum-soft text-quantum'
+        }`}>
           {language === 'bn' ? 'কোয়ালিটি গ্যারান্টি' : 'The Quantum Commitment'}
         </span>
 
@@ -79,8 +83,8 @@ export const TaglineReveal: React.FC<TaglineRevealProps> = ({ className = '' }) 
                 key={`${word}-${index}`}
                 className={`inline-block mr-[0.3em] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   isActive
-                    ? 'text-ink opacity-100 scale-100'
-                    : 'text-ink/30 opacity-30 scale-[0.98]'
+                    ? `${isDark ? 'text-white' : 'text-ink'} opacity-100 scale-100`
+                    : `${isDark ? 'text-white/60 opacity-100' : 'text-ink/30 opacity-30'} scale-[0.98]`
                 }`}
               >
                 {word}

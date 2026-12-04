@@ -1,6 +1,8 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faHeart } from '@fortawesome/free-solid-svg-icons';
+import { faHeart as faHeartOutline } from '@fortawesome/free-regular-svg-icons';
 import { Product } from '../types';
 import { PriceDisplay } from './PriceDisplay';
 import { useLanguage } from '../context/LanguageContext';
@@ -14,25 +16,22 @@ interface ProductCardProps {
   className?: string;
 }
 
-export const FALLBACK_PRODUCT_IMAGE =
-  'https://images.unsplash.com/photo-1609091839311-d5365f9ff1c5?auto=format&fit=crop&w=600&q=80';
-
 export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '' }) => {
   const { language, t } = useLanguage();
   const { addToCart } = useCart();
-  const navigate = useNavigate();
+  const [isWishlisted, setIsWishlisted] = React.useState(false);
 
   const isSeedProduct = product.isSeedData === true;
   const isOutOfStock = product.stock <= 0;
   const isLowStock = product.stock > 0 && product.stock <= 5;
   const title = language === 'bn' ? product.nameBn : product.name;
   const categoryTitle = language === 'bn' ? product.categoryNameBn : product.categoryName;
-  const primaryImage = product.images[0] || FALLBACK_PRODUCT_IMAGE;
-  const [imgSrc, setImgSrc] = React.useState(primaryImage);
+  const primaryImage = product.images[0]?.trim();
+  const [imageFailed, setImageFailed] = React.useState(false);
 
   React.useEffect(() => {
-    setImgSrc(product.images[0] || FALLBACK_PRODUCT_IMAGE);
-  }, [product.images]);
+    setImageFailed(false);
+  }, [product.id, primaryImage]);
 
   // Dynamic promotional price calculation
   // Pick first in-stock variant if variants exist, otherwise default to first variant
@@ -43,6 +42,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
   const activePrice = priceResult.finalPrice;
   const originalPrice = priceResult.originalPrice > activePrice ? priceResult.originalPrice : undefined;
   const badgeText = priceResult.badgeText;
+  const categoryIcon = /audio|headphone|earbud/i.test(product.categoryName)
+    ? Icons.audio
+    : /charg|power|cable/i.test(product.categoryName)
+      ? Icons.lightning
+      : /smart|computer|device/i.test(product.categoryName)
+        ? Icons.computer
+        : Icons.category;
 
   const handleQuickAdd = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -52,121 +58,117 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
     }
   };
 
+  const handleWishlistToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsWishlisted((current) => !current);
+  };
+
   return (
-    <div
-      className={`group relative flex flex-col justify-between rounded-xl border border-border bg-surface p-3 transition-all duration-300 hover:shadow-card-hover hover:border-border-dark ${className}`}
+    <article
+      className={`group relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-surface transition-all duration-200 hover:border-border-dark hover:shadow-card-hover ${className}`}
     >
-      <div>
-        {/* Image Container with details link */}
+      <div className="relative">
         <Link
           to={`/product/${product.slug}`}
-          className="relative block aspect-square w-full overflow-hidden rounded-lg bg-surface-alt"
+          className="relative block aspect-[5/4] w-full overflow-hidden bg-surface-alt"
           aria-label={`View details for ${title}`}
         >
-          <img
-            src={imgSrc}
-            alt={title}
-            loading="lazy"
-            onError={() => {
-              if (imgSrc !== FALLBACK_PRODUCT_IMAGE) {
-                setImgSrc(FALLBACK_PRODUCT_IMAGE);
-              }
-            }}
-            className="h-full w-full object-cover object-center transition-transform duration-500 ease-brand group-hover:scale-105"
-          />
-
-          {/* Badges Overlay */}
-          <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
-            {isSeedProduct && (
-              <span className="caption-3 px-2 py-0.5 rounded bg-warning text-ink shadow-sm font-semibold">
-                {language === 'bn' ? 'নমুনা' : 'SAMPLE'}
+          {primaryImage && !imageFailed ? (
+            <img
+              src={primaryImage}
+              alt={title}
+              loading="lazy"
+              onError={() => setImageFailed(true)}
+              className="h-full w-full object-contain object-center p-3 transition-transform duration-300 group-hover:scale-105"
+            />
+          ) : (
+            <span className="flex h-full w-full items-center justify-center" aria-hidden="true">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-quantum">
+                <FontAwesomeIcon icon={categoryIcon} className="h-5 w-5" />
               </span>
-            )}
+            </span>
+          )}
+
+          <div className="absolute left-2 top-2 z-10 flex flex-col items-start gap-1">
             {product.isNew && (
-              <span className="caption-3 px-2 py-0.5 rounded bg-ink text-white shadow-sm font-semibold">
-                {language === 'bn' ? 'নতুন' : 'NEW'}
+              <span className="badge-base badge-new">
+                {language === 'bn' ? 'নতুন' : 'New'}
               </span>
             )}
-            {badgeText && (
-              <span data-testid="product-promo-badge" className="caption-3 px-2 py-0.5 rounded bg-error text-white shadow-sm font-bold">
-                {formatDigits(badgeText, language)}
-              </span>
-            )}
-          </div>
-
-          {/* Stock Status Badge */}
-          <div className="absolute bottom-2 left-2 z-10">
             {isOutOfStock ? (
-              <span className="caption-4 px-2 py-0.5 rounded bg-error-soft text-error font-medium flex items-center gap-1 shadow-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-error" />
+              <span className="badge-base badge-out-of-stock">
                 {t.product.outOfStock}
               </span>
             ) : isLowStock ? (
-              <span className="caption-4 px-2 py-0.5 rounded bg-warning-soft text-warning-dark font-medium flex items-center gap-1 shadow-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+              <span className="badge-base badge-low-stock">
                 {t.product.lowStock.replace('{{count}}', formatNumber(product.stock, language))}
               </span>
             ) : (
-              <span className="caption-4 px-2 py-0.5 rounded bg-success-soft text-success-dark font-medium flex items-center gap-1 shadow-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" />
+              <span className="badge-base badge-in-stock">
                 {t.product.inStock}
+              </span>
+            )}
+            {badgeText && (
+              <span data-testid="product-promo-badge" className="caption-5 rounded-full bg-error px-2 py-1 font-bold text-white shadow-sm">
+                {formatDigits(badgeText, language)}
               </span>
             )}
           </div>
         </Link>
 
-        {/* Content Info */}
-        <div className="mt-3 flex flex-col gap-1">
-          <span className="caption-4 text-muted truncate">
-            {categoryTitle}
-          </span>
-
-          <Link
-            to={`/product/${product.slug}`}
-            className="title-3 text-ink font-semibold line-clamp-2 hover:text-quantum transition-colors leading-snug"
-          >
-            {title}
-          </Link>
-
-          {/* Rating */}
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <div className="flex text-amber-400 text-xs">
-              <FontAwesomeIcon icon={Icons.star} className="h-3 w-3" />
-            </div>
-            <span className="caption-3 font-semibold text-ink">
-              {formatNumber(product.rating.toFixed(1), language)}
-            </span>
-            <span className="caption-5 text-muted">
-              ({formatNumber(product.reviewsCount, language)})
-            </span>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={handleWishlistToggle}
+          aria-label={isWishlisted ? `Remove ${title} from wishlist` : `Add ${title} to wishlist`}
+          aria-pressed={isWishlisted}
+          className={`wishlist-heart absolute right-2 top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white shadow-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:bg-slate-900 dark:hover:bg-slate-800 ${
+            isWishlisted ? 'wishlist-heart-active' : ''
+          }`}
+        >
+          <FontAwesomeIcon icon={isWishlisted ? faHeart : faHeartOutline} className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      {/* Price, Quick Add & Product Details Action */}
-      <div className="mt-3 pt-2.5 border-t border-border flex flex-col gap-2">
-        <PriceDisplay price={activePrice} oldPrice={originalPrice} size="sm" />
+      <div className="flex flex-1 flex-col px-3 pb-3 pt-2">
+        <span className="caption-5 truncate font-semibold uppercase tracking-wide text-quantum">
+          {categoryTitle}
+        </span>
+        <Link
+          to={`/product/${product.slug}`}
+          className="title-5 mt-0.5 min-h-8 line-clamp-2 font-semibold leading-4 text-ink transition-colors hover:text-quantum"
+        >
+          {title}
+        </Link>
 
-        <div className="flex items-center gap-1.5 w-full min-w-0">
-          {/* Product Details Action */}
-          <Link
-            to={`/product/${product.slug}`}
-            className="btn-base button-xsm flex-1 px-2 py-1.5 rounded-lg border border-border bg-surface text-ink hover:bg-surface-muted hover:border-slate-300 min-h-[36px] text-center overflow-hidden"
-            title="View full specifications & details"
-          >
-            <FontAwesomeIcon icon={Icons.eye} className="h-3 w-3 text-muted flex-shrink-0" />
-            <span className="text-xs truncate">{language === 'bn' ? 'বিস্তারিত' : 'Details'}</span>
-          </Link>
+        <div className="mt-1 flex items-center gap-1.5">
+          <span role="img" className="flex items-center gap-0.5" aria-label={`${product.rating} out of 5 stars`}>
+            {Array.from({ length: 5 }, (_, index) => (
+              <FontAwesomeIcon
+                key={index}
+                icon={Icons.star}
+                className={`h-2.5 w-2.5 ${index < Math.round(product.rating) ? 'text-amber-500' : 'text-slate-300'}`}
+              />
+            ))}
+          </span>
+          <span className="caption-5 font-semibold text-ink">
+            {formatNumber(product.rating.toFixed(1), language)}
+          </span>
+          <span className="caption-5 text-muted">
+            ({formatNumber(product.reviewsCount, language)})
+          </span>
+        </div>
 
-          {/* Add to Cart Button */}
+        <div className="mt-auto pt-2">
+          <PriceDisplay price={activePrice} oldPrice={originalPrice} size="sm" />
           <button
             type="button"
             onClick={handleQuickAdd}
             disabled={isOutOfStock || isSeedProduct}
-            className={`btn-base button-xsm flex-1 px-2 py-1.5 rounded-lg min-h-[36px] overflow-hidden ${
+            className={`btn-base btn-size-small mt-2 w-full rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-quantum ${
               isOutOfStock || isSeedProduct
-                ? 'bg-surface-muted text-muted cursor-not-allowed border border-border'
-                : 'bg-quantum text-white hover:bg-quantum-hover active:scale-95 shadow-sm'
+                ? 'cursor-not-allowed border border-border bg-surface-muted text-muted'
+                : 'btn-variant-soft'
             }`}
             aria-label={
               isSeedProduct
@@ -175,7 +177,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
             }
           >
             <FontAwesomeIcon icon={Icons.cart} className="h-3 w-3 flex-shrink-0" />
-            <span className="text-xs truncate">
+            <span className="truncate">
               {isSeedProduct
                 ? (language === 'bn' ? 'শুধু নমুনা' : 'Preview only')
                 : isOutOfStock ? t.product.outOfStock : t.product.addToCart}
@@ -183,6 +185,6 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
           </button>
         </div>
       </div>
-    </div>
+    </article>
   );
 };

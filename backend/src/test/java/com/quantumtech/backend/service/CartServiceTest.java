@@ -78,6 +78,20 @@ class CartServiceTest {
     }
 
     @Test
+    void appliesFreeDeliveryAtOrAboveConfiguredMinimum() {
+        StoreSettings s = new StoreSettings();
+        s.setFreeDeliveryEnabled(true);
+        s.setFreeDeliveryMinimum(1000);
+        s.setDeliveryChargeInsideDhaka(60);
+        s.setDeliveryChargeOutsideDhaka(125);
+        when(settings.findById("store")).thenReturn(Optional.of(s));
+
+        assertEquals(60, cart.quote(List.of(item("p1", 1)), "Inside Dhaka").deliveryCharge());
+        assertEquals(0, cart.quote(List.of(item("p1", 2)), "Inside Dhaka").deliveryCharge());
+        assertEquals(0, cart.quote(List.of(item("p1", 2)), "Outside Dhaka").deliveryCharge());
+    }
+
+    @Test
     void withoutAreaDeliveryIsUnknown() {
         CartQuote quote = cart.quote(List.of(item("p1", 1)), null);
         assertNull(quote.deliveryCharge());

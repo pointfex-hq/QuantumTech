@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useCart } from '../context/CartContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -12,27 +12,37 @@ import { formatCurrency, formatNumber } from '../utilities/currency';
 import { isValidBangladeshPhone, isValidTrxId, isValidName, isValidAddress } from '../utilities/validation';
 import { Icons } from '../utilities/icons';
 import { DeliveryArea, PaymentMethod, Coupon } from '../types';
-import { Breadcrumb } from '../components/Breadcrumb';
 import { customerAuthService } from '../services/customerAuthService';
 import { ApiError, isBackendConnected } from '../services/backend';
+
+interface CheckoutNavigationState {
+  deliveryArea?: DeliveryArea;
+  coupon?: Coupon | null;
+  couponDiscount?: number;
+}
 
 export const CheckoutPage: React.FC = () => {
   const { items, subtotal, clearCart } = useCart();
   const { language, t } = useLanguage();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const navigationState = location.state as CheckoutNavigationState | null;
 
   // Form states
   const [fullName, setFullName] = useState(() => customerAuthService.getSession()?.name || '');
   const [phone, setPhone] = useState(() => customerAuthService.getSession()?.phone || '');
+  const [district, setDistrict] = useState('');
+  const [thana, setThana] = useState('');
   const [area, setArea] = useState<DeliveryArea>(
-    () => customerAuthService.getSession()?.deliveryArea || 'Inside Dhaka'
+    () => navigationState?.deliveryArea || customerAuthService.getSession()?.deliveryArea || 'Inside Dhaka'
   );
   const [address, setAddress] = useState(() => customerAuthService.getSession()?.address || '');
   const [note, setNote] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('COD');
   const [senderNumber, setSenderNumber] = useState('');
   const [trxId, setTrxId] = useState('');
+  const [policiesAccepted, setPoliciesAccepted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [storeSettings, setStoreSettings] = useState(() => settingsService.getSettings());
@@ -42,9 +52,11 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethodsLive, setPaymentMethodsLive] = useState<PaymentMethodInfo[]>([]);
 
   // Coupon state
-  const [couponInput, setCouponInput] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
-  const [couponDiscount, setCouponDiscount] = useState<number>(0);
+  const [couponInput, setCouponInput] = useState(() => navigationState?.coupon?.code || '');
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(() => navigationState?.coupon || null);
+  const [couponDiscount, setCouponDiscount] = useState<number>(() =>
+    Math.max(0, Number.isFinite(navigationState?.couponDiscount) ? navigationState?.couponDiscount || 0 : 0)
+  );
   const [couponError, setCouponError] = useState<string>('');
   const [couponSuccess, setCouponSuccess] = useState<string>('');
   const [validatingCoupon, setValidatingCoupon] = useState(false);
@@ -110,7 +122,10 @@ export const CheckoutPage: React.FC = () => {
     getLivePaymentMethod(code)?.available === false;
 
   useEffect(() => {
-    if (isPaymentMethodUnavailable(paymentMethod)) setPaymentMethod('COD');
+    if (isPaymentMethodUnavailable(paymentMethod)) {
+      const availableMethod = paymentMethodsLive.find((method) => method.available);
+      if (availableMethod) setPaymentMethod(availableMethod.code);
+    }
   }, [paymentMethod, paymentMethodsLive]);
 
   useEffect(() => {
@@ -132,10 +147,20 @@ export const CheckoutPage: React.FC = () => {
   const deliveryCharge =
     serverQuote && serverQuote.deliveryCharge !== null
       ? serverQuote.deliveryCharge
+      : storeSettings.freeDeliveryEnabled && effectiveSubtotal >= storeSettings.freeDeliveryMinimum
+      ? 0
       : area === 'Inside Dhaka'
       ? storeSettings.deliveryChargeInsideDhaka
       : storeSettings.deliveryChargeOutsideDhaka;
   const totalPayable = Math.max(0, effectiveSubtotal + deliveryCharge - couponDiscount);
+  const checkoutUnavailable = !storeSettings.storeOpen || storeSettings.maintenanceMode;
+  const guestCheckoutUnavailable = !storeSettings.guestCheckoutEnabled && !customerAuthService.getSession();
+  const checkoutTitle = language === 'bn' ? 'চেকআউট' : 'Checkout';
+  const completeAddress = [
+    district.trim() ? `${language === 'bn' ? 'জেলা' : 'District'}: ${district.trim()}` : '',
+    thana.trim() ? `${language === 'bn' ? 'এলাকা / থানা' : 'Area / Thana'}: ${thana.trim()}` : '',
+    address.trim(),
+  ].filter(Boolean).join(', ');
 
   const handleApplyCoupon = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -217,6 +242,13 @@ export const CheckoutPage: React.FC = () => {
           : 'Please enter a complete delivery address (House/Road/Area/District).';
     }
 
+    if (!policiesAccepted) {
+      newErrors.policies =
+        language === 'bn'
+          ? 'অর্ডার দিতে স্টোর নীতিমালা ও রিটার্ন নীতিতে সম্মতি দিন।'
+          : 'Please agree to the store policies and return policy before placing your order.';
+    }
+
     if (paymentMethod === 'bKash' || paymentMethod === 'Nagad') {
       if (!isValidBangladeshPhone(senderNumber)) {
         newErrors.senderNumber =
@@ -239,6 +271,21 @@ export const CheckoutPage: React.FC = () => {
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (checkoutUnavailable) {
+      showToast(
+        language === 'bn' ? 'স্টোরটি বর্তমানে অর্ডার নিচ্ছে না। পরে আবার চেষ্টা করুন।' : 'The store is not accepting orders right now.',
+        'warning'
+      );
+      return;
+    }
+    if (guestCheckoutUnavailable) {
+      showToast(
+        language === 'bn' ? 'অর্ডার দিতে অনুগ্রহ করে আপনার অ্যাকাউন্টে সাইন ইন করুন।' : 'Sign in to your account to place an order.',
+        'warning'
+      );
+      return;
+    }
 
     if (!isBackendConnected() || !serverQuote || !serverQuote.valid) {
       showToast(
@@ -293,7 +340,7 @@ export const CheckoutPage: React.FC = () => {
         customerName: fullName.trim(),
         phone: phone.trim().replace(/[\s-]/g, ''),
         area,
-        address: address.trim(),
+        address: completeAddress,
         note: note.trim() || undefined,
         subtotal: serverQuote.subtotal,
         deliveryCharge,
@@ -317,7 +364,7 @@ export const CheckoutPage: React.FC = () => {
 
       if (customerAuthService.getSession() && isBackendConnected()) {
         try {
-          await customerAuthService.updateProfile({ deliveryArea: area, address: address.trim() });
+          await customerAuthService.updateProfile({ deliveryArea: area, address: completeAddress });
         } catch {
           showToast(
             language === 'bn'
@@ -343,49 +390,66 @@ export const CheckoutPage: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
-      {/* Breadcrumb Navigation */}
-      <Breadcrumb
-        items={[
-          { label: t.nav.home, href: '/' },
-          { label: t.cart.title || 'Cart', href: '/cart' },
-          { label: t.checkout.title },
-        ]}
-      />
-
-      <div className="my-6 max-w-3xl">
-        <h1 className="heading-4 sm:heading-3 font-bold text-ink">{t.checkout.title}</h1>
-        <p className="body-4 text-muted mt-1">{t.checkout.subtitle}</p>
-        <div className="inline-flex items-center gap-2 mt-2 px-3 py-1 rounded-lg bg-quantum-soft text-quantum text-xs font-semibold">
-          <FontAwesomeIcon icon={Icons.shield} className="h-3 w-3" />
-          <span>
-            {language === 'bn'
-              ? 'গেস্ট চেকআউট: কোনো অ্যাকাউন্ট খোলার প্রয়োজন নেই'
-              : 'Guest Checkout: No registration required'}
-          </span>
-        </div>
+      <div className="my-5">
+        <h1 className="heading-4 font-bold text-ink sm:heading-3">{checkoutTitle}</h1>
+        <ol aria-label={language === 'bn' ? 'অর্ডার অগ্রগতি' : 'Order progress'} className="mt-3 flex max-w-md items-center gap-3">
+          <li className="flex min-w-0 items-center gap-2">
+            <Link to="/cart" className="flex items-center gap-2 text-quantum">
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-quantum text-white">
+                <FontAwesomeIcon icon={Icons.check} className="h-3 w-3" />
+              </span>
+              <span className="caption-3 font-semibold">{language === 'bn' ? 'কার্ট' : 'Cart'}</span>
+            </Link>
+            <span className="h-px min-w-4 flex-1 bg-border" aria-hidden="true" />
+          </li>
+          <li aria-current="step" className="flex min-w-0 items-center gap-2 text-quantum">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-quantum text-xs font-bold text-white">2</span>
+            <span className="caption-3 font-semibold">{checkoutTitle}</span>
+            <span className="h-px min-w-4 flex-1 bg-border" aria-hidden="true" />
+          </li>
+          <li className="flex min-w-0 items-center gap-2 text-muted">
+            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border bg-surface text-xs font-bold">3</span>
+            <span className="caption-3 font-semibold">{language === 'bn' ? 'নিশ্চিতকরণ' : 'Confirmation'}</span>
+          </li>
+        </ol>
       </div>
+
+      {checkoutUnavailable && (
+        <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          {language === 'bn' ? 'স্টোরটি সাময়িকভাবে বন্ধ। নতুন অর্ডার গ্রহণ করা হচ্ছে না।' : 'The store is temporarily closed and is not accepting new orders.'}
+        </p>
+      )}
+      {!checkoutUnavailable && guestCheckoutUnavailable && (
+        <p role="status" className="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
+          {language === 'bn' ? 'অর্ডার দিতে সাইন ইন করুন।' : 'Guest checkout is disabled. Sign in to your account to continue.'}
+          {' '}<Link to="/account" className="font-semibold underline">{language === 'bn' ? 'অ্যাকাউন্টে যান' : 'Go to account'}</Link>
+        </p>
+      )}
 
       <form
         onSubmit={handlePlaceOrder}
         noValidate
-        className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start"
+        className="grid grid-cols-1 items-start gap-4 sm:gap-6 lg:grid-cols-12"
       >
-        {/* Left Column: Customer Details & Payment Options */}
-        <div className="lg:col-span-7 flex flex-col gap-6 bg-surface p-6 sm:p-8 rounded-2xl border border-border shadow-sm">
-          <h2 className="title-2 font-bold text-ink border-b border-border pb-3 flex items-center gap-2">
-            <FontAwesomeIcon icon={Icons.delivery} className="h-4 w-4 text-quantum" />
-            <span>{t.checkout.deliveryDetails}</span>
-          </h2>
+        <div className="flex flex-col gap-4 lg:col-span-8">
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+            <h2 className="title-3 mb-4 flex items-center gap-2 border-b border-border pb-3 font-bold text-ink">
+              <FontAwesomeIcon icon={Icons.user} className="h-4 w-4 text-quantum" />
+              <span>{language === 'bn' ? 'যোগাযোগ' : 'Contact'}</span>
+            </h2>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 
           {/* Full Name */}
           <div>
-            <label htmlFor="checkout-fullname" className="caption-3 font-semibold text-ink block mb-1.5">
+            <label htmlFor="checkout-fullname" className="text-sm font-semibold text-ink block mb-1.5">
               {t.checkout.fullName} <span className="text-error">*</span>
             </label>
             <input
               id="checkout-fullname"
               type="text"
               value={fullName}
+              aria-invalid={Boolean(errors.fullName)}
+              aria-describedby={errors.fullName ? 'checkout-fullname-error' : undefined}
               onChange={(e) => {
                 setFullName(e.target.value);
                 if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: '' }));
@@ -398,7 +462,7 @@ export const CheckoutPage: React.FC = () => {
               }`}
             />
             {errors.fullName && (
-              <p className="caption-5 text-error mt-1.5 flex items-center gap-1">
+              <p id="checkout-fullname-error" className="field-error-message caption-5 text-error mt-1.5 flex items-center gap-1">
                 <FontAwesomeIcon icon={Icons.error} className="h-3 w-3" />
                 <span>{errors.fullName}</span>
               </p>
@@ -407,13 +471,15 @@ export const CheckoutPage: React.FC = () => {
 
           {/* Phone Number (Bangladeshi 11 Digits) */}
           <div>
-            <label htmlFor="checkout-phone" className="caption-3 font-semibold text-ink block mb-1.5">
+            <label htmlFor="checkout-phone" className="text-sm font-semibold text-ink block mb-1.5">
               {t.checkout.phone} <span className="text-error">*</span>
             </label>
             <input
               id="checkout-phone"
               type="tel"
               value={phone}
+              aria-invalid={Boolean(errors.phone)}
+              aria-describedby={errors.phone ? 'checkout-phone-error' : undefined}
               onChange={(e) => {
                 setPhone(e.target.value);
                 if (errors.phone) setErrors((prev) => ({ ...prev, phone: '' }));
@@ -425,14 +491,22 @@ export const CheckoutPage: React.FC = () => {
                   : 'border-border focus:border-quantum focus:ring-quantum-soft'
               }`}
             />
-            <p className="caption-5 text-muted mt-1">{t.checkout.phoneHelp}</p>
+            <p className="field-helper caption-5 text-muted mt-1">{t.checkout.phoneHelp}</p>
             {errors.phone && (
-              <p className="caption-5 text-error mt-1.5 flex items-center gap-1">
+              <p id="checkout-phone-error" className="field-error-message caption-5 text-error mt-1.5 flex items-center gap-1">
                 <FontAwesomeIcon icon={Icons.error} className="h-3 w-3" />
                 <span>{errors.phone}</span>
               </p>
             )}
           </div>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+            <h2 className="title-3 mb-4 flex items-center gap-2 border-b border-border pb-3 font-bold text-ink">
+              <FontAwesomeIcon icon={Icons.delivery} className="h-4 w-4 text-quantum" />
+              <span>{language === 'bn' ? 'ডেলিভারি' : 'Delivery'}</span>
+            </h2>
 
           {/* Delivery Area Selection */}
           <div>
@@ -462,7 +536,9 @@ export const CheckoutPage: React.FC = () => {
                     {storeSettings.deliveryChargeInsideDhaka})
                   </span>
                   <span className="caption-5 text-muted block mt-0.5">
-                    {language === 'bn' ? '১-২ কার্যদিবসের মধ্যে ডেলিভারি' : '1-2 business days delivery'}
+                    {language === 'bn'
+                      ? '১-২ কার্যদিবসের মধ্যে ডেলিভারি'
+                      : `${storeSettings.insideDhakaDeliveryTime || '1-2 days'} delivery`}
                   </span>
                 </div>
               </button>
@@ -489,22 +565,57 @@ export const CheckoutPage: React.FC = () => {
                     {storeSettings.deliveryChargeOutsideDhaka})
                   </span>
                   <span className="caption-5 text-muted block mt-0.5">
-                    {language === 'bn' ? '২-৪ কার্যদিবসের মধ্যে ডেলিভারি' : '2-4 business days delivery'}
+                    {language === 'bn'
+                      ? '২-৪ কার্যদিবসের মধ্যে ডেলিভারি'
+                      : `${storeSettings.outsideDhakaDeliveryTime || '2-4 days'} delivery`}
                   </span>
                 </div>
               </button>
             </div>
           </div>
 
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="checkout-district" className="caption-3 mb-1.5 block font-semibold text-ink">
+                {language === 'bn' ? 'জেলা' : 'District'}
+              </label>
+              <input
+                id="checkout-district"
+                type="text"
+                autoComplete="address-level2"
+                value={district}
+                onChange={(event) => setDistrict(event.target.value)}
+                placeholder={language === 'bn' ? 'যেমন: ঢাকা' : 'e.g. Dhaka'}
+                className="w-full rounded-xl border border-border px-4 py-2.5 text-sm text-ink focus:border-quantum focus:outline-none focus:ring-2 focus:ring-quantum-soft"
+              />
+            </div>
+            <div>
+              <label htmlFor="checkout-thana" className="caption-3 mb-1.5 block font-semibold text-ink">
+                {language === 'bn' ? 'এলাকা / থানা' : 'Area / Thana'}
+              </label>
+              <input
+                id="checkout-thana"
+                type="text"
+                autoComplete="address-level3"
+                value={thana}
+                onChange={(event) => setThana(event.target.value)}
+                placeholder={language === 'bn' ? 'যেমন: ধানমন্ডি' : 'e.g. Dhanmondi'}
+                className="w-full rounded-xl border border-border px-4 py-2.5 text-sm text-ink focus:border-quantum focus:outline-none focus:ring-2 focus:ring-quantum-soft"
+              />
+            </div>
+          </div>
+
           {/* Delivery Address */}
           <div>
-            <label htmlFor="checkout-address" className="caption-3 font-semibold text-ink block mb-1.5">
+            <label htmlFor="checkout-address" className="text-sm font-semibold text-ink block mb-1.5">
               {t.checkout.address} <span className="text-error">*</span>
             </label>
             <textarea
               id="checkout-address"
               rows={3}
               value={address}
+              aria-invalid={Boolean(errors.address)}
+              aria-describedby={errors.address ? 'checkout-address-error' : undefined}
               onChange={(e) => {
                 setAddress(e.target.value);
                 if (errors.address) setErrors((prev) => ({ ...prev, address: '' }));
@@ -517,7 +628,7 @@ export const CheckoutPage: React.FC = () => {
               }`}
             />
             {errors.address && (
-              <p className="caption-5 text-error mt-1.5 flex items-center gap-1">
+              <p id="checkout-address-error" className="field-error-message caption-5 text-error mt-1.5 flex items-center gap-1">
                 <FontAwesomeIcon icon={Icons.error} className="h-3 w-3" />
                 <span>{errors.address}</span>
               </p>
@@ -538,20 +649,21 @@ export const CheckoutPage: React.FC = () => {
               className="w-full rounded-xl border border-border px-4 py-2.5 text-sm text-ink focus:outline-none focus:border-quantum focus:ring-2 focus:ring-quantum-soft"
             />
           </div>
+          </section>
 
           {/* Payment Method Section (3 Options: COD, bKash, Nagad) */}
-          <div className="pt-4 border-t border-border">
-            <h2 className="title-2 font-bold text-ink mb-3 flex items-center gap-2">
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5">
+            <h2 className="title-3 mb-4 flex items-center gap-2 border-b border-border pb-3 font-bold text-ink">
               <FontAwesomeIcon icon={Icons.card} className="h-4 w-4 text-quantum" />
-              <span>{t.checkout.paymentMethod}</span>
+              <span>{language === 'bn' ? 'পেমেন্ট' : 'Payment'}</span>
             </h2>
 
-            <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {/* Option 1: Cash on Delivery (COD) */}
               <button
                 type="button"
                 onClick={() => setPaymentMethod('COD')}
-                className={`p-4 rounded-xl border text-left flex items-start gap-3 transition-all ${
+                className={`min-w-0 rounded-xl border p-3 text-left flex items-start gap-2 transition-all ${
                   paymentMethod === 'COD'
                     ? 'border-quantum bg-quantum-soft text-quantum font-semibold ring-2 ring-quantum-soft'
                     : 'border-border bg-surface text-ink hover:bg-surface-alt'
@@ -565,8 +677,8 @@ export const CheckoutPage: React.FC = () => {
                   {paymentMethod === 'COD' && <div className="h-1.5 w-1.5 rounded-full bg-white" />}
                 </div>
                 <div>
-                  <span className="title-4 font-semibold block">{t.checkout.cod}</span>
-                  <span className="caption-4 text-muted block mt-0.5">{t.checkout.codDesc}</span>
+                  <span className="title-4 block font-semibold">{t.checkout.cod}</span>
+                  <span className="caption-5 mt-0.5 block text-muted">{t.checkout.codDesc}</span>
                 </div>
               </button>
 
@@ -575,7 +687,7 @@ export const CheckoutPage: React.FC = () => {
                 type="button"
                 disabled={isPaymentMethodUnavailable('bKash')}
                 onClick={() => setPaymentMethod('bKash')}
-                className={`p-4 rounded-xl border text-left flex items-start gap-3 transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`min-w-0 rounded-xl border p-3 text-left flex items-start gap-2 transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
                   paymentMethod === 'bKash'
                     ? 'border-pink-600 bg-pink-50 text-pink-700 font-semibold ring-2 ring-pink-200'
                     : 'border-border bg-surface text-ink hover:bg-surface-alt'
@@ -597,7 +709,7 @@ export const CheckoutPage: React.FC = () => {
                       </span>
                     )}
                   </span>
-                  <span className="caption-4 text-muted block mt-0.5">
+                  <span className="caption-5 mt-0.5 block text-muted">
                     {language === 'bn'
                       ? 'ম্যানুয়ালি bKash নম্বরে সেন্ড মানি করুন ও নিচে TrxID দিন'
                       : 'Send money manually to our bKash personal number & provide TrxID below'}
@@ -610,7 +722,7 @@ export const CheckoutPage: React.FC = () => {
                 type="button"
                 disabled={isPaymentMethodUnavailable('Nagad')}
                 onClick={() => setPaymentMethod('Nagad')}
-                className={`p-4 rounded-xl border text-left flex items-start gap-3 transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`min-w-0 rounded-xl border p-3 text-left flex items-start gap-2 transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
                   paymentMethod === 'Nagad'
                     ? 'border-orange-600 bg-orange-50 text-orange-700 font-semibold ring-2 ring-orange-200'
                     : 'border-border bg-surface text-ink hover:bg-surface-alt'
@@ -632,7 +744,7 @@ export const CheckoutPage: React.FC = () => {
                       </span>
                     )}
                   </span>
-                  <span className="caption-4 text-muted block mt-0.5">
+                  <span className="caption-5 mt-0.5 block text-muted">
                     {language === 'bn'
                       ? 'ম্যানুয়ালি Nagad নম্বরে সেন্ড মানি করুন ও নিচে TrxID দিন'
                       : 'Send money manually to our Nagad personal number & provide TrxID below'}
@@ -643,7 +755,7 @@ export const CheckoutPage: React.FC = () => {
 
             {/* Cash on Delivery Information Banner */}
             {paymentMethod === 'COD' && (
-              <div className="mt-4 p-4 rounded-xl bg-surface-alt border border-border text-xs text-muted space-y-1.5 animate-fadeIn">
+              <div className="mt-3 rounded-xl border border-border bg-surface-alt p-3 text-xs text-muted space-y-1.5 animate-fadeIn">
                 <p className="font-semibold text-ink flex items-center gap-1.5">
                   <FontAwesomeIcon icon={Icons.cod} className="h-3.5 w-3.5 text-quantum" />
                   <span>
@@ -737,6 +849,8 @@ export const CheckoutPage: React.FC = () => {
                     id="checkout-sender"
                     type="tel"
                     value={senderNumber}
+                    aria-invalid={Boolean(errors.senderNumber)}
+                    aria-describedby={errors.senderNumber ? 'checkout-sender-error' : undefined}
                     onChange={(e) => {
                       setSenderNumber(e.target.value);
                       if (errors.senderNumber) setErrors((prev) => ({ ...prev, senderNumber: '' }));
@@ -749,7 +863,7 @@ export const CheckoutPage: React.FC = () => {
                     }`}
                   />
                   {errors.senderNumber && (
-                    <p className="caption-5 text-error mt-1 flex items-center gap-1">
+                    <p id="checkout-sender-error" className="field-error-message caption-5 text-error mt-1 flex items-center gap-1">
                       <FontAwesomeIcon icon={Icons.error} className="h-3 w-3" />
                       <span>{errors.senderNumber}</span>
                     </p>
@@ -765,6 +879,8 @@ export const CheckoutPage: React.FC = () => {
                     id="checkout-trxid"
                     type="text"
                     value={trxId}
+                    aria-invalid={Boolean(errors.trxId)}
+                    aria-describedby={errors.trxId ? 'checkout-trxid-error' : undefined}
                     onChange={(e) => {
                       setTrxId(e.target.value.toUpperCase());
                       if (errors.trxId) setErrors((prev) => ({ ...prev, trxId: '' }));
@@ -782,7 +898,7 @@ export const CheckoutPage: React.FC = () => {
                       : 'Enter the 8-12 alphanumeric characters received in your confirmation SMS.'}
                   </p>
                   {errors.trxId && (
-                    <p className="caption-5 text-error mt-1 flex items-center gap-1">
+                    <p id="checkout-trxid-error" className="field-error-message caption-5 text-error mt-1 flex items-center gap-1">
                       <FontAwesomeIcon icon={Icons.error} className="h-3 w-3" />
                       <span>{errors.trxId}</span>
                     </p>
@@ -799,11 +915,58 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
             )}
-          </div>
+            <div className="mt-4 border-t border-border pt-3">
+              <label className="flex cursor-pointer items-start gap-2 text-xs text-muted">
+                <input
+                  type="checkbox"
+                  checked={policiesAccepted}
+                  aria-invalid={Boolean(errors.policies)}
+                  aria-describedby={errors.policies ? 'checkout-policies-error' : undefined}
+                  onChange={(event) => {
+                    setPoliciesAccepted(event.target.checked);
+                    if (errors.policies) setErrors((previous) => ({ ...previous, policies: '' }));
+                  }}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-quantum"
+                />
+                <span>
+                  {language === 'bn' ? (
+                    <>
+                      আমি{' '}
+                      <Link to="/policies" className="font-semibold text-quantum underline underline-offset-2">
+                        স্টোর নীতিমালা
+                      </Link>{' '}
+                      ও{' '}
+                      <Link to="/policies/returns" className="font-semibold text-quantum underline underline-offset-2">
+                        রিটার্ন ও রিফান্ড নীতি
+                      </Link>
+                      -তে সম্মত।
+                    </>
+                  ) : (
+                    <>
+                      I agree to the{' '}
+                      <Link to="/policies" className="font-semibold text-quantum underline underline-offset-2">
+                        Store Policies
+                      </Link>{' '}
+                      and{' '}
+                      <Link to="/policies/returns" className="font-semibold text-quantum underline underline-offset-2">
+                        Return &amp; Refund Policy
+                      </Link>
+                      .
+                    </>
+                  )}
+                </span>
+              </label>
+              {errors.policies && (
+                <p id="checkout-policies-error" className="field-error-message caption-5 mt-1.5 text-error">
+                  {errors.policies}
+                </p>
+              )}
+            </div>
+          </section>
         </div>
 
         {/* Right Column: Order Summary (Products, Variants, Subtotal, Delivery, Total) */}
-        <div className="lg:col-span-5 flex flex-col gap-6 bg-surface p-6 rounded-2xl border border-border shadow-sm sticky top-24">
+        <div className="flex flex-col gap-4 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-5 lg:sticky lg:top-24 lg:col-span-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h2 className="title-2 font-bold text-ink">
               {t.checkout.orderSummary}
@@ -933,7 +1096,9 @@ export const CheckoutPage: React.FC = () => {
               <span className="text-muted">
                 {t.checkout.deliveryFee} ({area === 'Inside Dhaka' ? (language === 'bn' ? 'ঢাকার ভিতরে' : 'Inside Dhaka') : (language === 'bn' ? 'ঢাকার বাইরে' : 'Outside Dhaka')})
               </span>
-              <span className="font-semibold text-ink">{formatCurrency(deliveryCharge, language)}</span>
+              <span className="font-semibold text-ink">
+                {deliveryCharge === 0 ? (language === 'bn' ? 'ফ্রি' : 'Free') : formatCurrency(deliveryCharge, language)}
+              </span>
             </div>
 
             {appliedCoupon && couponDiscount > 0 && (
@@ -962,7 +1127,7 @@ export const CheckoutPage: React.FC = () => {
           <button
             type="submit"
             data-testid="place-order-btn"
-            disabled={isSubmitting || !backendReady || !serverQuote?.valid}
+            disabled={isSubmitting || checkoutUnavailable || guestCheckoutUnavailable || !backendReady || !serverQuote?.valid}
             className="btn-base w-full bg-quantum text-white hover:bg-quantum-hover active:scale-98 button-lg shadow-sm h-12 mt-2 font-semibold disabled:opacity-60"
           >
             {isSubmitting ? (

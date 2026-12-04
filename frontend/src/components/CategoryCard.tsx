@@ -74,13 +74,15 @@ export const CategoryCard: React.FC<CategoryCardProps> = ({
       } ${className}`}
     >
       <div
-        className={`flex h-12 w-12 items-center justify-center rounded-xl mb-2.5 transition-colors ${
+        className={`mb-2.5 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl transition-colors ${
           isSelected
             ? 'bg-quantum text-white'
             : 'bg-quantum-soft text-quantum group-hover:bg-quantum group-hover:text-white'
         }`}
       >
-        <FontAwesomeIcon icon={icon} className="h-5 w-5" />
+        {category.image
+          ? <img src={category.image} alt="" className="h-full w-full object-cover" />
+          : <FontAwesomeIcon icon={icon} className="h-5 w-5" />}
       </div>
 
       <span className="title-4 text-ink font-semibold group-hover:text-quantum transition-colors">

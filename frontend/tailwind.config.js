@@ -9,6 +9,24 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
+  safelist: [
+    'btn-size-small',
+    'btn-size-large',
+    'btn-variant-primary',
+    'btn-variant-navy',
+    'btn-variant-outline',
+    'btn-variant-soft',
+    'btn-variant-dark',
+    'badge-base',
+    'badge-new',
+    'badge-in-stock',
+    'badge-low-stock',
+    'badge-out-of-stock',
+    'wishlist-heart',
+    'wishlist-heart-active',
+    'field-helper',
+    'field-error-message',
+  ],
   theme: {
     extend: {
       colors: {

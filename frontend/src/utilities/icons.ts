@@ -73,6 +73,9 @@ import {
   faGift,
   faWindowMaximize,
   faPenToSquare,
+  faEllipsis,
+  faBell,
+  faDownload,
   faSun,
   faMoon
 } from '@fortawesome/free-solid-svg-icons';
@@ -99,6 +102,7 @@ export const Icons = {
   check: faCheck,
   circleCheck: faCircleCheck,
   warning: faTriangleExclamation,
+  bell: faBell,
   error: faCircleExclamation,
   trash: faTrashCan,
   plus: faPlus,
@@ -124,7 +128,9 @@ export const Icons = {
   camera: faCamera,
   image: faImage,
   upload: faUpload,
+  download: faDownload,
   edit: faPenToSquare,
+  more: faEllipsis,
   dollar: faMoneyBillWave,
   
   // E-commerce & Trust Badges

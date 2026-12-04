@@ -28,7 +28,11 @@ export const CategoryPage: React.FC = () => {
   useEffect(() => {
     const handleSync = () => setSyncVersion((v) => v + 1);
     window.addEventListener('quantum_products_updated', handleSync);
-    return () => window.removeEventListener('quantum_products_updated', handleSync);
+    window.addEventListener('quantum_categories_updated', handleSync);
+    return () => {
+      window.removeEventListener('quantum_products_updated', handleSync);
+      window.removeEventListener('quantum_categories_updated', handleSync);
+    };
   }, []);
 
   const categories = productService.getCategories();
@@ -154,13 +158,14 @@ export const CategoryPage: React.FC = () => {
     },
   };
 
-  const currentDesc = categoryDescriptions[currentCategory.slug]
+  const defaultDescription = categoryDescriptions[currentCategory.slug]
     ? language === 'bn'
       ? categoryDescriptions[currentCategory.slug].bn
       : categoryDescriptions[currentCategory.slug].en
     : language === 'bn'
     ? 'কোয়ান্টাম টেকের ভেরিফাইড টেক এক্সেসরিজ।'
     : 'Quality verified technology accessories by QuantumTech.';
+  const currentDesc = currentCategory.description?.trim() || defaultDescription;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
@@ -175,6 +180,13 @@ export const CategoryPage: React.FC = () => {
 
       {/* Category Hero Banner */}
       <div className="mt-4 mb-8 rounded-2xl bg-surface border border-border p-6 sm:p-8 lg:p-10 shadow-sm relative overflow-hidden">
+        {currentCategory.image && (
+          <img
+            src={currentCategory.image}
+            alt=""
+            className="pointer-events-none absolute inset-y-0 right-0 h-full w-2/5 object-cover opacity-15"
+          />
+        )}
         <div className="absolute -top-12 -right-12 h-56 w-56 rounded-full bg-quantum-soft/50 pointer-events-none blur-2xl" />
         <div className="relative z-10 max-w-3xl">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-quantum-soft text-quantum font-semibold text-xs tracking-wide uppercase mb-3">
