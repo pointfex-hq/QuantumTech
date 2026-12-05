@@ -15,6 +15,7 @@ interface ImageUploadInputProps {
   aspectRatio?: 'banner' | 'video' | 'square' | 'auto';
   maxWidth?: number;
   maxHeight?: number;
+  uploadMode?: 'cloudinary' | 'embedded';
 }
 
 export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
@@ -27,6 +28,7 @@ export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
   aspectRatio = 'auto',
   maxWidth = 1600,
   maxHeight = 1200,
+  uploadMode = 'cloudinary',
 }) => {
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,10 +45,15 @@ export const ImageUploadInput: React.FC<ImageUploadInputProps> = ({
 
     setIsUploading(true);
     try {
-      if (!isBackendConnected()) {
+      if (uploadMode === 'cloudinary' && !isBackendConnected()) {
         throw new Error('Backend is not connected. Please retry image upload when it is available.');
       }
       const compressedDataUrl = await compressImageFile(file, maxWidth, maxHeight, 0.85);
+      if (uploadMode === 'embedded') {
+        onChange(compressedDataUrl);
+        showToast('Image added successfully!', 'success');
+        return;
+      }
       const blob = await (await fetch(compressedDataUrl)).blob();
       const compressedFile = new File([blob], file.name, { type: blob.type });
       const uploadedUrl = await uploadImage(compressedFile);

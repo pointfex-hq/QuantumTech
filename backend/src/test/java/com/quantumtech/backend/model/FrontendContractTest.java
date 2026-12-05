@@ -56,6 +56,12 @@ class FrontendContractTest {
         settings.setFreeDeliveryEnabled(true);
         settings.setFreeDeliveryMinimum(2000);
         settings.setBkashEnabled(false);
+        StorefrontBanner heroSlide = new StorefrontBanner();
+        heroSlide.setId("hero-1");
+        heroSlide.setImageUrl("https://example.com/hero.jpg");
+        heroSlide.setLink("/shop");
+        heroSlide.setAltText("Featured products");
+        settings.setHeroSlides(java.util.List.of(heroSlide));
 
         JsonNode popupJson = objectMapper.readTree(objectMapper.writeValueAsString(popup));
         assertTrue(popupJson.get("isEnabled").asBoolean());
@@ -69,5 +75,7 @@ class FrontendContractTest {
         assertTrue(settingsJson.get("freeDeliveryEnabled").asBoolean());
         assertEquals(2000, settingsJson.get("freeDeliveryMinimum").asInt());
         assertFalse(settingsJson.get("bkashEnabled").asBoolean());
+        assertEquals("https://example.com/hero.jpg", settingsJson.get("heroSlides").get(0).get("imageUrl").asText());
+        assertEquals("/shop", settingsJson.get("heroSlides").get(0).get("link").asText());
     }
 }

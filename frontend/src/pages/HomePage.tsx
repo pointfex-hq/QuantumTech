@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useLanguage } from '../context/LanguageContext';
@@ -14,7 +14,7 @@ import { categoryService } from '../services/categoryService';
 import { settingsService } from '../services/settingsService';
 import { promotionService } from '../services/promotionService';
 import { orderService } from '../services/orderService';
-import { Campaign, Order, Product, Review, StoreSettings } from '../types';
+import { Campaign, Order, Product, Review, StorefrontBanner, StoreSettings } from '../types';
 import heroBannerImg from '../assets/brand/hero-banner.png';
 
 interface SectionHeadingProps {
@@ -59,6 +59,30 @@ const campaignLink = (campaign: Campaign) =>
     ? `/campaign/${campaign.landingPageSlug}`
     : campaign.customCtaLink || '/shop';
 
+const StorefrontBannerLink: React.FC<{
+  banner: StorefrontBanner;
+  className: string;
+  children: React.ReactNode;
+}> = ({ banner, className, children }) => {
+  const href = banner.link.trim() || '/shop';
+  if (/^https:\/\//i.test(href)) {
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" draggable={false} className={className}>
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link
+      to={href.startsWith('/') && !href.startsWith('//') ? href : '/shop'}
+      draggable={false}
+      className={className}
+    >
+      {children}
+    </Link>
+  );
+};
+
 export const HomePage: React.FC = () => {
   const { language, t } = useLanguage();
   const [products, setProducts] = useState<Product[]>(() => productService.getProducts());
@@ -74,6 +98,9 @@ export const HomePage: React.FC = () => {
     promotionService.getActiveCampaigns()
   );
   const [orders, setOrders] = useState<Order[]>(() => orderService.getOrders());
+  const [activeHeroSlideIndex, setActiveHeroSlideIndex] = useState(0);
+  const heroPointerStart = useRef<{ x: number; y: number } | null>(null);
+  const suppressHeroClick = useRef(false);
 
   useEffect(() => {
     const handleSync = () => {
@@ -104,6 +131,45 @@ export const HomePage: React.FC = () => {
   const heroCampaign = activeCampaigns.find((campaign) => campaign.bannerPosition === 'hero');
   const leadCampaign = heroCampaign || featuredCampaign;
   const middleCampaign = activeCampaigns.find((campaign) => campaign.bannerPosition === 'middle');
+  const heroSlides = (settings.heroSlides || []).filter(
+    (banner) => banner.enabled && banner.imageUrl.trim()
+  );
+  const offerBanners = (settings.offerBanners || []).filter(
+    (banner) => banner.enabled && banner.imageUrl.trim()
+  ).slice(0, 2);
+  const activeHeroSlide = heroSlides[activeHeroSlideIndex % Math.max(heroSlides.length, 1)];
+
+  useEffect(() => {
+    setActiveHeroSlideIndex(0);
+    if (heroSlides.length < 2) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setActiveHeroSlideIndex((index) => (index + 1) % heroSlides.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [heroSlides.length]);
+
+  const handleHeroPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (heroSlides.length < 2 || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    heroPointerStart.current = { x: event.clientX, y: event.clientY };
+    suppressHeroClick.current = false;
+  };
+
+  const handleHeroPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = heroPointerStart.current;
+    heroPointerStart.current = null;
+    if (!start || heroSlides.length < 2) return;
+
+    const deltaX = event.clientX - start.x;
+    const deltaY = event.clientY - start.y;
+    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) < Math.abs(deltaY)) return;
+
+    const direction = deltaX < 0 ? 1 : -1;
+    setActiveHeroSlideIndex((index) => (index + direction + heroSlides.length) % heroSlides.length);
+    suppressHeroClick.current = true;
+  };
+
   const newArrivals = useMemo(() => products.filter((product) => product.isNew).slice(0, 4), [products]);
   const featuredProducts = useMemo(() => {
     const featured = products.filter((product) => product.isFeatured);
@@ -298,7 +364,57 @@ export const HomePage: React.FC = () => {
   return (
     <div className="flex w-full flex-col overflow-hidden">
       <section className="bg-surface px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(260px,0.82fr)]">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-3 lg:grid-cols-[minmax(0,3.2fr)_minmax(260px,1fr)]">
+          {activeHeroSlide ? (
+            <div
+              className="relative min-h-[260px] touch-pan-y select-none overflow-hidden rounded-2xl bg-surface-muted shadow-card sm:min-h-[330px] lg:min-h-[400px]"
+              role="region"
+              aria-roledescription="carousel"
+              aria-label={language === 'bn' ? 'বিশেষ অফার ব্যানার' : 'Featured offer banners'}
+              onPointerDown={handleHeroPointerDown}
+              onPointerUp={handleHeroPointerUp}
+              onPointerCancel={() => {
+                heroPointerStart.current = null;
+              }}
+              onClickCapture={(event) => {
+                if (!suppressHeroClick.current) return;
+                event.preventDefault();
+                event.stopPropagation();
+                suppressHeroClick.current = false;
+              }}
+            >
+              <StorefrontBannerLink
+                banner={activeHeroSlide}
+                className="absolute inset-0 block cursor-grab active:cursor-grabbing"
+              >
+                <img
+                  src={activeHeroSlide.imageUrl}
+                  alt={activeHeroSlide.altText || (language === 'bn' ? 'বিশেষ অফার' : 'Featured offer')}
+                  className="h-full w-full object-cover"
+                  draggable={false}
+                  onDragStart={(event) => event.preventDefault()}
+                />
+              </StorefrontBannerLink>
+              {heroSlides.length > 1 && (
+                <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-2">
+                  {heroSlides.map((slide, index) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      aria-label={language === 'bn' ? `ব্যানার ${index + 1} দেখুন` : `Show banner ${index + 1}`}
+                      aria-current={index === activeHeroSlideIndex ? 'true' : undefined}
+                      onClick={() => setActiveHeroSlideIndex(index)}
+                      className={`h-2.5 rounded-full transition-all ${
+                        index === activeHeroSlideIndex
+                          ? 'w-7 bg-quantum'
+                          : 'w-2.5 bg-white/80 hover:bg-white'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
           <div className="relative flex min-h-[300px] items-center overflow-hidden rounded-2xl bg-[#071B3E] p-5 text-white shadow-card sm:min-h-[330px] sm:p-8 lg:p-10">
             <img
               src={settings.heroBannerImage || heroBannerImg}
@@ -371,9 +487,22 @@ export const HomePage: React.FC = () => {
                 : settings.heroBannerBadge || '100% Genuine Tech'}
             </span>
           </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-1">
-            {leadCampaign ? (
+            {offerBanners[0] ? (
+              <StorefrontBannerLink
+                banner={offerBanners[0]}
+                className="group relative block min-h-32 overflow-hidden rounded-2xl bg-surface-muted sm:min-h-36"
+              >
+                <img
+                  src={offerBanners[0].imageUrl}
+                  alt={offerBanners[0].altText || (language === 'bn' ? 'বিশেষ অফার' : 'Featured offer')}
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  loading="lazy"
+                />
+              </StorefrontBannerLink>
+            ) : leadCampaign ? (
               <Link
                 to={campaignLink(leadCampaign)}
                 className="group relative flex min-h-32 flex-col justify-between overflow-hidden rounded-2xl bg-quantum p-4 text-white transition-colors hover:bg-quantum-hover sm:min-h-36 sm:p-5"
@@ -424,7 +553,19 @@ export const HomePage: React.FC = () => {
               </Link>
             )}
 
-            {middleCampaign ? (
+            {offerBanners[1] ? (
+              <StorefrontBannerLink
+                banner={offerBanners[1]}
+                className="group relative block min-h-32 overflow-hidden rounded-2xl bg-surface-muted sm:min-h-36"
+              >
+                <img
+                  src={offerBanners[1].imageUrl}
+                  alt={offerBanners[1].altText || (language === 'bn' ? 'বিশেষ অফার' : 'Featured offer')}
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                  loading="lazy"
+                />
+              </StorefrontBannerLink>
+            ) : middleCampaign ? (
               <Link
                 to={campaignLink(middleCampaign)}
                 className="group relative flex min-h-32 flex-col justify-between overflow-hidden rounded-2xl bg-[#0B2554] p-4 text-white transition-colors hover:bg-[#12366F] sm:min-h-36 sm:p-5"

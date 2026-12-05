@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { settingsService } from '../../services/settingsService';
-import { AdminActiveSession, AdminProfile, StoreSettings } from '../../types';
+import { AdminActiveSession, AdminProfile, StorefrontBanner, StoreSettings } from '../../types';
 import { setItem, STORAGE_KEYS } from '../../utilities/storage';
 import {
   getAdminProfile,
@@ -21,8 +21,13 @@ import { Icons } from '../../utilities/icons';
 import { ImageUploadInput } from '../../components/ImageUploadInput';
 import { AdminSwitch } from '../../components/AdminSwitch';
 import heroBannerImg from '../../assets/brand/hero-banner.png';
+import { compressImageFile, isValidImageFile } from '../../utilities/imageUtils';
 
 type SettingsTab = 'store' | 'hero' | 'payment' | 'social' | 'profile' | 'notifications';
+type StorefrontBannerListKey = 'heroSlides' | 'offerBanners';
+
+const isValidBannerLink = (link: string) =>
+  /^\/(?!\/)/.test(link.trim()) || /^https:\/\//i.test(link.trim());
 
 const getSettingsTab = (value: string | null): SettingsTab => {
   switch (value) {
@@ -49,6 +54,7 @@ export const AdminSettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<StoreSettings>(() => settingsService.getSettings());
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
+  const heroSlidesFileInputRef = useRef<HTMLInputElement>(null);
 
   // Admin Profile Fields
   const [adminName, setAdminName] = useState(adminUser?.name || 'Irfan Khan Shahil');
@@ -66,9 +72,259 @@ export const AdminSettingsPage: React.FC = () => {
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [newDeviceAlertsEnabled, setNewDeviceAlertsEnabled] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingHeroSlides, setIsUploadingHeroSlides] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => getSettingsTab(requestedTab));
 
   const { showToast } = useToast();
+
+  const handleHeroSlideFiles = async (fileList: FileList | null) => {
+    if (!fileList?.length) return;
+    setIsUploadingHeroSlides(true);
+    const newSlides: StorefrontBanner[] = [];
+
+    try {
+      for (const file of Array.from(fileList)) {
+        if (!isValidImageFile(file)) {
+          showToast(`"${file.name}" is not a supported image format.`, 'error');
+          continue;
+        }
+        try {
+          newSlides.push({
+            id: `banner-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            imageUrl: await compressImageFile(file, 1200, 800, 0.85),
+            link: '/shop',
+            altText: file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' '),
+            enabled: true,
+          });
+        } catch (error) {
+          showToast(
+            `Failed to process "${file.name}": ${error instanceof Error ? error.message : 'Unknown error'}`,
+            'error'
+          );
+        }
+      }
+
+      if (newSlides.length > 0) {
+        setSettings((current) => {
+          const heroSlides = [...(current.heroSlides || [])];
+          let nextSlideIndex = 0;
+          heroSlides.forEach((slide, index) => {
+            if (slide.enabled && !slide.imageUrl.trim()) {
+              const uploadedSlide = newSlides[nextSlideIndex];
+              if (uploadedSlide) {
+                heroSlides[index] = {
+                  ...slide,
+                  imageUrl: uploadedSlide.imageUrl,
+                  altText: uploadedSlide.altText,
+                };
+                nextSlideIndex += 1;
+              } else {
+                heroSlides[index] = { ...slide, enabled: false };
+              }
+            }
+          });
+          return {
+            ...current,
+            heroSlides: [...heroSlides, ...newSlides.slice(nextSlideIndex)],
+          };
+        });
+        showToast(
+          `${newSlides.length} banner slide${newSlides.length === 1 ? '' : 's'} added. Save changes to publish.`,
+          'success'
+        );
+      }
+    } finally {
+      setIsUploadingHeroSlides(false);
+      if (heroSlidesFileInputRef.current) heroSlidesFileInputRef.current.value = '';
+    }
+  };
+
+  const updateBanner = (
+    field: StorefrontBannerListKey,
+    bannerId: string,
+    changes: Partial<StorefrontBanner>
+  ) => {
+    setSettings((current) => ({
+      ...current,
+      [field]: (current[field] || []).map((banner) =>
+        banner.id === bannerId ? { ...banner, ...changes } : banner
+      ),
+    }));
+  };
+
+  const addBanner = (field: StorefrontBannerListKey) => {
+    setSettings((current) => ({
+      ...current,
+      [field]: [
+        ...(current[field] || []),
+        {
+          id: `banner-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          imageUrl: '',
+          link: '/shop',
+          altText: '',
+          enabled: true,
+        },
+      ],
+    }));
+  };
+
+  const removeBanner = (field: StorefrontBannerListKey, bannerId: string) => {
+    setSettings((current) => ({
+      ...current,
+      [field]: (current[field] || []).filter((banner) => banner.id !== bannerId),
+    }));
+  };
+
+  const moveBanner = (field: StorefrontBannerListKey, index: number, direction: -1 | 1) => {
+    setSettings((current) => {
+      const banners = [...(current[field] || [])];
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= banners.length) return current;
+      [banners[index], banners[nextIndex]] = [banners[nextIndex], banners[index]];
+      return { ...current, [field]: banners };
+    });
+  };
+
+  const renderBannerEditors = (
+    field: StorefrontBannerListKey,
+    title: string,
+    description: string,
+    imageAspect: 'banner' | 'video',
+    maxItems?: number
+  ) => {
+    const banners = settings[field] || [];
+    return (
+      <section className="rounded-xl border border-border bg-surface-alt/40 p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="title-3 font-bold text-ink">{title}</h3>
+            <p className="caption-4 mt-1 text-muted">{description}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {field === 'heroSlides' && (
+              <>
+                <input
+                  ref={heroSlidesFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(event) => void handleHeroSlideFiles(event.currentTarget.files)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => heroSlidesFileInputRef.current?.click()}
+                  disabled={isUploadingHeroSlides}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-quantum disabled:cursor-wait disabled:opacity-60"
+                >
+                  <FontAwesomeIcon
+                    icon={isUploadingHeroSlides ? Icons.spinner : Icons.upload}
+                    className={`h-3 w-3 ${isUploadingHeroSlides ? 'animate-spin' : ''}`}
+                  />
+                  {isUploadingHeroSlides ? 'Processing…' : 'Upload multiple images'}
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => addBanner(field)}
+              disabled={maxItems !== undefined && banners.length >= maxItems}
+              className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-quantum px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-quantum-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <FontAwesomeIcon icon={Icons.plus} className="h-3 w-3" />
+              Add banner
+            </button>
+          </div>
+        </div>
+        {banners.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted">
+            No banners added yet. Add one to customize this part of the storefront.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {banners.map((banner, index) => (
+              <div key={banner.id} className="rounded-xl border border-border bg-surface p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                    <input
+                      type="checkbox"
+                      checked={banner.enabled}
+                      onChange={(event) => updateBanner(field, banner.id, { enabled: event.target.checked })}
+                      className="h-4 w-4 accent-quantum"
+                    />
+                    Banner {index + 1} enabled
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => moveBanner(field, index, -1)}
+                      disabled={index === 0}
+                      className="rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-ink hover:border-quantum disabled:opacity-40"
+                    >
+                      Move up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveBanner(field, index, 1)}
+                      disabled={index === banners.length - 1}
+                      className="rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-ink hover:border-quantum disabled:opacity-40"
+                    >
+                      Move down
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeBanner(field, banner.id)}
+                      className="rounded-md border border-rose-200 px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                  <ImageUploadInput
+                    value={banner.imageUrl}
+                    onChange={(imageUrl) => updateBanner(field, banner.id, { imageUrl })}
+                    label={`Banner ${index + 1} image`}
+                    aspectRatio={imageAspect}
+                    maxWidth={1200}
+                    maxHeight={800}
+                    uploadMode="embedded"
+                    helperText="Image is compressed in your browser and saved with store settings."
+                  />
+                  <div className="flex flex-col gap-3">
+                    <div>
+                      <label className="caption-4 mb-1 block font-semibold text-ink">
+                        Click destination
+                      </label>
+                      <input
+                        type="text"
+                        value={banner.link}
+                        onChange={(event) => updateBanner(field, banner.id, { link: event.target.value })}
+                        placeholder="/shop or https://example.com"
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-quantum"
+                      />
+                    </div>
+                    <div>
+                      <label className="caption-4 mb-1 block font-semibold text-ink">
+                        Image description (accessibility)
+                      </label>
+                      <input
+                        type="text"
+                        value={banner.altText}
+                        onChange={(event) => updateBanner(field, banner.id, { altText: event.target.value })}
+                        placeholder="Describe this offer banner"
+                        className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-quantum"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  };
 
   useEffect(() => {
     setActiveTab(getSettingsTab(requestedTab));
@@ -106,6 +362,17 @@ export const AdminSettingsPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (activeTab === 'hero') {
+      const incompleteBanner = [...(settings.heroSlides || []), ...(settings.offerBanners || [])]
+        .some((banner) =>
+          banner.enabled && (!banner.imageUrl.trim() || !isValidBannerLink(banner.link))
+        );
+      if (incompleteBanner) {
+        showToast('Add an image and a valid destination (/path or https:// URL), or disable the banner before saving.', 'error');
+        return;
+      }
+    }
 
     if ((activeTab === 'hero' || activeTab === 'payment')
       && (settings.deliveryChargeInsideDhaka < 0 || settings.deliveryChargeOutsideDhaka < 0)) {
@@ -659,10 +926,28 @@ export const AdminSettingsPage: React.FC = () => {
               </div>
               <p className="caption-3 text-muted">
                 {language === 'bn'
-                  ? 'গ্রাহক হোমপেজের মূল হিরো ব্যানার ছবি, হেডলাইন টেক্সট, সাবটাইটেল এবং বাটন সহজে পরিবর্তন করুন।'
-                  : 'Customize the primary hero banner image, headline texts, badge, call-to-action buttons, and social proof on the storefront landing page.'}
+                  ? 'হোমপেজের স্লাইডার ব্যানার, অফার কার্ড এবং পুরোনো হিরো কনটেন্ট এখানে পরিচালনা করুন।'
+                  : 'Manage the homepage carousel slides, offer banners, and the existing hero content below.'}
               </p>
             </div>
+
+            {renderBannerEditors(
+              'heroSlides',
+              language === 'bn' ? 'হিরো স্লাইডার ব্যানার' : 'Hero carousel slides',
+              language === 'bn'
+                ? 'একসাথে একাধিক ছবি আপলোড করুন অথবা আলাদা ব্যানার যোগ করুন। সক্রিয় স্লাইডগুলো প্রতি ৫ সেকেন্ডে পরিবর্তিত হবে।'
+                : 'Upload several images at once or add banners individually. Enabled slides rotate every 5 seconds.',
+              'banner'
+            )}
+            {renderBannerEditors(
+              'offerBanners',
+              language === 'bn' ? 'পাশের অফার ব্যানার (সর্বোচ্চ ২টি)' : 'Side offer banners (up to 2)',
+              language === 'bn'
+                ? 'হোমপেজের স্লাইডারের পাশে দেখানো হবে। খালি রাখলে সক্রিয় ক্যাম্পেইন দেখাবে।'
+                : 'Shown beside the main carousel. Active campaign cards are used when no custom offer banner is enabled.',
+              'video',
+              2
+            )}
 
             {/* Banner Image Upload & Controls */}
             <div className="p-4 sm:p-5 rounded-xl border border-border bg-surface-alt/40 flex flex-col gap-4">
@@ -670,12 +955,12 @@ export const AdminSettingsPage: React.FC = () => {
                 <div>
                   <h3 className="title-3 font-bold text-ink flex items-center gap-2">
                     <FontAwesomeIcon icon={Icons.camera} className="h-3.5 w-3.5 text-quantum" />
-                    <span>{language === 'bn' ? 'হিরো ব্যানার ছবি (Hero Banner Image)' : 'Hero Banner Image'}</span>
+                    <span>{language === 'bn' ? 'পুরোনো হিরো ব্যানার (ফলব্যাক)' : 'Legacy hero banner fallback'}</span>
                   </h3>
                   <p className="caption-4 text-muted">
                     {language === 'bn'
-                      ? 'নতুন ব্যানার আপলোড করুন বা লিংক দিন। খালি রাখলে ডিফল্ট ব্যানার দেখাবে।'
-                      : 'Upload an image file (JPG, PNG, WEBP) or paste an image URL. Leave empty to use the default brand visual.'}
+                      ? 'কোনো স্লাইডার ব্যানার সক্রিয় না থাকলে এই হিরো কনটেন্ট দেখাবে।'
+                      : 'This existing hero content is shown when no carousel slide is enabled.'}
                   </p>
                 </div>
                 {settings.heroBannerImage && (
@@ -695,10 +980,11 @@ export const AdminSettingsPage: React.FC = () => {
                 onChange={(url) => setSettings({ ...settings, heroBannerImage: url })}
                 label={language === 'bn' ? 'ব্যানার ছবি আপলোড (Hero Banner)' : 'Hero Banner Image Upload'}
                 placeholder="https://images.unsplash.com/... or upload local image"
-                helperText={language === 'bn' ? 'ব্যানার ফাইল ড্রপ করুন বা আপলোড করুন (স্বয়ংক্রিয়ভাবে কম্প্রেস হবে)' : 'Select or drag & drop banner (auto-compressed for ultra fast web loading)'}
+                helperText={language === 'bn' ? 'ব্যানার ফাইল ড্রপ করুন বা আপলোড করুন (ব্রাউজারেই কম্প্রেস ও সেভ হবে)' : 'Select or drag & drop a banner (compressed in your browser and saved with settings)'}
                 aspectRatio="video"
-                maxWidth={1600}
-                maxHeight={1200}
+                maxWidth={1200}
+                maxHeight={800}
+                uploadMode="embedded"
               />
 
               {/* Banner Overlay Floating Texts */}
