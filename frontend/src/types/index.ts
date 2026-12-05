@@ -85,6 +85,14 @@ export interface Brand {
   productCount: number;
 }
 
+export interface StorefrontBanner {
+  id: string;
+  imageUrl: string;
+  link: string;
+  altText: string;
+  enabled: boolean;
+}
+
 export interface CartItem {
   id: string; // unique item id (productId + variantId)
   product: Product;
@@ -260,6 +268,8 @@ export interface StoreSettings {
   heroRatingScore?: string;
   heroRatingText?: string;
   heroRatingTextBn?: string;
+  heroSlides?: StorefrontBanner[];
+  offerBanners?: StorefrontBanner[];
   reviewApprovalRequired?: boolean;
   reviewVerifiedPurchaseRequired?: boolean;
   reviewEmailAlerts?: boolean;

@@ -4,6 +4,9 @@ import lombok.Data;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Data
 @Document("settings")
 public class StoreSettings {
@@ -63,6 +66,8 @@ public class StoreSettings {
     private String heroRatingScore;
     private String heroRatingText;
     private String heroRatingTextBn;
+    private List<StorefrontBanner> heroSlides = new ArrayList<>();
+    private List<StorefrontBanner> offerBanners = new ArrayList<>();
     private boolean reviewApprovalRequired = true;
     private boolean reviewVerifiedPurchaseRequired;
     private boolean reviewEmailAlerts;

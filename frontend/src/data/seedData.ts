@@ -677,6 +677,8 @@ export const defaultStoreSettings: StoreSettings = {
   heroRatingScore: '4.8 / 5 Rating',
   heroRatingText: 'from 2,500+ buyers across Bangladesh',
   heroRatingTextBn: 'সারাদেশে ২,৫০০+ সন্তুষ্ট ক্রেতা',
+  heroSlides: [],
+  offerBanners: [],
   reviewApprovalRequired: true,
   reviewVerifiedPurchaseRequired: false,
   reviewEmailAlerts: false,
